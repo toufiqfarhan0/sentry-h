@@ -452,6 +452,31 @@ h2 {
   color: var(--p-muted);
 }
 
+.sentry-points {
+  margin-block-start: 44px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px;
+}
+
+.sentry-points > div {
+  border-block-start: 1px solid var(--p-rule);
+  padding-block-start: 16px;
+}
+
+.sentry-points h3 {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--p-ink);
+}
+
+.sentry-points p {
+  margin: 0;
+  color: var(--p-muted);
+  font-size: 0.9375rem;
+}
+
 .table-wrap {
   overflow-x: auto;
 }
@@ -547,6 +572,7 @@ h2 {
   .hero,
   .split-telemetry,
   .mode-grid,
+  .sentry-points,
   .ref-list {
     grid-template-columns: minmax(0, 1fr);
     gap: 32px;

@@ -165,20 +165,21 @@
         </div>
       </section>
 
-      <!-- Screen 3: Real Sentry telemetry findings -->
+      <!-- Screen 3: Why Sentry & real telemetry findings -->
       <section id="telemetry" class="wrap section-pad">
         <div class="split-telemetry">
           <div class="telemetry-copy">
-            <h2>What Sentry reported across 36 model calls</h2>
+            <h2>Why Sentry &amp; what 36 model calls showed</h2>
             <p>
-              Expected capacity rejections keep span status <code>ok</code> with
-              <code>voltlock.outcome</code> attached, so Sentry’s Tool Errors widget tracks real crashes
-              rather than penalizing working safety checks.
+              Flat logs returned <code>200 OK</code> and confident prose while Neon hit <code>190 kW</code>.
+              Sentry linked Express, Groq, tools, and Postgres in one waterfall, exposing the exact
+              advisory-lock wait and catching unpaced rate limits as issue <code>VOLTLOCK-AGENT-1</code>.
             </p>
             <p>
-              Bonus finding: Sentry estimated <code>qwen/qwen3.8-27b</code> at roughly
-              <code>$0.45 / $3.20</code> per 1M tokens on span <code>a156f949</code> versus Groq’s published
-              <code>$0.80 / $4.00</code> per 1M rate.
+              Expected capacity rejections keep span status <code>ok</code> with
+              <code>voltlock.outcome</code> attached, so Tool Errors reports real crashes. Sentry also
+              estimated <code>qwen/qwen3.8-27b</code> at <code>$0.45 / $3.20</code> per 1M tokens on span
+              <code>a156f949</code> versus Groq’s published <code>$0.80 / $4.00</code> rate.
             </p>
           </div>
 
@@ -208,6 +209,10 @@
                   <td class="num mono">$0.0257 (~$0.03)</td>
                 </tr>
                 <tr>
+                  <td>Live burst <code>38d29c18</code> (2 overlapping agents)</td>
+                  <td class="num mono">8.25s · 64 spans</td>
+                </tr>
+                <tr>
                   <td>Multi-turn chat <code>conv_multiturn_46bf3d</code></td>
                   <td class="num mono">7,216 tok · 140 kW</td>
                 </tr>
@@ -215,8 +220,37 @@
                   <td>Safety cost delta (<code>v2</code> vs <code>baseline</code>)</td>
                   <td class="num mono">+1.73s · +94 tok</td>
                 </tr>
+                <tr>
+                  <td>Neon persisted schedule &amp; run history</td>
+                  <td class="num mono">11 rows · 8 runs</td>
+                </tr>
               </tbody>
             </table>
+          </div>
+        </div>
+
+        <div class="sentry-points">
+          <div>
+            <h3>Unified waterfall</h3>
+            <p>
+              <code>http.server</code>, <code>gen_ai.invoke_agent</code>, <code>gen_ai.chat</code>,
+              <code>execute_tool</code>, and <code>pg</code> spans live in one trace so lock waits stand
+              out immediately.
+            </p>
+          </div>
+          <div>
+            <h3>Structured agent context</h3>
+            <p>
+              <code>gen_ai.input.messages</code> and <code>gen_ai.output.messages</code> record full
+              prompt and reply context directly on each agent span alongside rollup counters.
+            </p>
+          </div>
+          <div>
+            <h3>Real-time console sync</h3>
+            <p>
+              The live console streams Neon state over Server-Sent Events (<code>/api/events</code>),
+              persists every run in Postgres, and exposes copyable 32-char Sentry trace IDs.
+            </p>
           </div>
         </div>
       </section>
