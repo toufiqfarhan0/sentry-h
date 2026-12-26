@@ -24,7 +24,9 @@ A 150 kW EV fast-charging depot can hold 300 kW of hardware across four bays —
   - [Live `pg_advisory_xact_lock` waterfall (verbatim from Sentry UI & CLI)](#live-pg_advisory_xact_lock-waterfall-verbatim-from-sentry-ui--cli)
   - [Cost lookup discrepancy observed in Sentry](#cost-lookup-discrepancy-observed-in-sentry)
   - [Why domain rejections keep span status `ok`](#why-domain-rejections-keep-span-status-ok)
+- [Screenshots & traces](#screenshots--traces)
 - [How this meets the challenge prompt](#how-this-meets-the-challenge-prompt)
+- [Production references](#production-references)
 - [Honesty: limitations and caveats](#honesty-limitations-and-caveats)
 - [How it works](#how-it-works)
 - [HTTP API](#http-api)
@@ -61,6 +63,7 @@ Frontend surfaces (`graphite-safety-orange` palette, `#18191b` background, no br
 | | |
 | --- | --- |
 | **Challenge page** | https://dev.to/challenges/sentry-2026-12-02 |
+| **GitHub repository** | https://github.com/toufiqfarhan0/sentry-h |
 | **Required tag** | `#sentrychallenge` (`devchallenge, sentrychallenge`) |
 | **Sentry project** | `toufiqfarhanorg/voltlock-agent` (Node.js) |
 | **Step 1 smoke trace** | `2189c10bf02643948c085c92c7cdd8e0` (`conv_smoke_8ee127d6`) |
@@ -200,13 +203,60 @@ Groq's published rate for `qwen/qwen3.8-27b` is `$0.80 / $4.00` per 1M tokens. T
 
 When `v2-atomic-tx` correctly refuses a booking that would exceed 150 kW, that rejection is **working safety logic — not a crash**. Marking it `internal_error` would make Sentry's `Tool Errors` chart penalize the safe version relative to the unsafe baseline. Instead, `src/agent.ts` keeps span status `ok` (`code: 1`) and attaches `voltlock.outcome`, `voltlock.rejection_reason`, and `voltlock.peak_kw`, reserving `internal_error` strictly for real unexpected exceptions.
 
+## Screenshots & traces
+
+### VoltLock UI (dark graphite theme, real-time SSE, no logo / no favicon)
+
+| Dark landing page (`/`) | Real-time console (`/app`) |
+| --- | --- |
+| ![VoltLock dark landing page](docs/screenshots/voltlock-landing.png) | ![VoltLock live console](docs/screenshots/voltlock-app.png) |
+
+| Pitch Slide 1 (`b-v11` cover) | Pitch Slide 4 (reveal) | Pitch Slide 8 (real proof) |
+| --- | --- | --- |
+| ![Pitch Slide 1](docs/screenshots/voltlock-pitch-slide1.png) | ![Pitch Slide 4 reveal](docs/screenshots/voltlock-pitch-slide4-reveal.png) | ![Pitch Slide 8 proof](docs/screenshots/voltlock-pitch-slide8-proof.png) |
+
+### Live Sentry Agent Tracing captures (`toufiqfarhanorg/voltlock-agent`)
+
+#### Dashboards → AI Agents Overview (`dashboard/11229733`)
+![Sentry AI Agents Overview dashboard](docs/screenshots/sentry-ai-agents-dashboard.png)
+
+#### Explore → Agents (`16` runs · `36` LLM calls · `34,931` tokens · `$0.0257` · `0%` tool error rate)
+![Sentry Explore Agents](docs/screenshots/sentry-explore-agents.png)
+
+#### Winner trace `e401d29b4969481a887c7ab6dc34a29e` (`EV-B`, Bay 3 — `240.59ms` lock → `COMMIT`)
+![Sentry winner trace e401d29b COMMIT](docs/screenshots/sentry-trace-winner-e401d29b.png)
+
+#### Loser trace `86e43b1272de4ac0a3e55af35b213c1c` (`EV-A`, Bay 2 — `528.62ms` lock wait → `ROLLBACK`, `status: ok`)
+![Sentry loser trace 86e43b12 ROLLBACK](docs/screenshots/sentry-trace-loser-86e43b12.png)
+
+#### Multi-turn Conversations bonus (`conv_multiturn_46bf3d` — `7.2K` tokens · `0` errors)
+![Sentry Conversations multi-turn](docs/screenshots/sentry-conversation-multiturn.png)
+
+#### Neon Postgres `public.reservations` (`rough-bird-22801666` / `production`)
+![Neon Postgres reservations](docs/screenshots/neon-reservations.png)
+
 ## How this meets the challenge prompt
 
+- **Contest window & tags:** December 9–27, 2026 (`11:59 PM PST` / Dec 28 `1:29 PM IST`); winners announced January 7, 2027. Required tags: `devchallenge, sentrychallenge` (`#sentrychallenge`).
 - **Model calls, tool calls, tokens, and DB spans in Sentry:** Live traces across all 3 modes verified in `toufiqfarhanorg/voltlock-agent`.
-- **Performance (latency, tokens, cost):** Real numbers measured directly from Neon + Groq + Sentry, including the `$0.45/$3.20` vs. `$0.80/$4.00` cost discrepancy.
+- **Performance (latency, tokens, cost):** Real numbers measured directly from Neon + Groq + Sentry (`baseline` `1,938 ms / 3,774 tok` vs. `v2-atomic-tx` `3,672 ms / 3,868 tok`, `+1.73s / +94 tok`), including the `$0.45/$3.20` vs. `$0.80/$4.00` cost discrepancy.
 - **What went wrong & how fixed:** `baseline` (`10/10` DB, `2/2` LLM) and `v1-serial-control` (`2/2` LLM) overloaded to `190 kW`; `v2-atomic-tx` held `140 kW` (`0/10` DB, `0/2` LLM).
+- **Traces and screenshots:** All 11 verified PNG captures embedded above and stored in [`docs/screenshots/`](docs/screenshots/).
 - **Bonus — Conversations & real error capture:** `conv_smoke_8ee127d6`, `conv_multiturn_46bf3d`, and real historical Groq `429` issue `VOLTLOCK-AGENT-1` (`issues/7920537318`).
 - **Open-weight model & open-source harness:** `qwen/qwen3.8-27b` + small MIT-licensed TypeScript agent loop.
+- **Demo & testing access:** Narrated video script ready in [`docs/DEMO.md`](docs/DEMO.md). Because Sentry's free Developer plan includes 1 user, judges inspect the embedded screenshots above and can reproduce every run locally via `.env.example` (zero login required inside VoltLock itself).
+- **Judging criteria alignment:** Meaningful use of Sentry Agent Tracing (AI Agents Dashboard, AI Spans waterfall, Conversations, span-status discipline for domain rejections), clear trace explanations (exact ms & trace IDs), and originality (multi-bay shared-kW depot race with real Postgres advisory locks).
+
+## Production references
+
+All external links below returned HTTP `200`:
+
+- [Open Charge Alliance: OCPP 2.0.1 Smart Charging](https://openchargealliance.org/protocols/open-charge-point-protocol/) — shared site power limits and composite charging schedules across commercial EV depots.
+- [PostgreSQL Docs: Explicit & Advisory Locking](https://www.postgresql.org/docs/current/explicit-locking.html) — transaction-scoped locks (`pg_advisory_xact_lock`) release automatically on `COMMIT` / `ROLLBACK`.
+- [Neon Docs: PgBouncer Connection Pooling](https://neon.com/docs/connect/connection-pooling) — why transaction pooling requires transaction-scoped primitives instead of session-level locks.
+- [Sentry Docs: Agent Tracing Overview](https://docs.sentry.io/concepts/key-terms/agent-tracing/) — how agent runs, LLM calls, tool spans, and token usage connect in one waterfall.
+- [Sentry Docs: Agent Tracing for Node.js](https://docs.sentry.io/platforms/javascript/guides/node/agent-tracing/) — `@sentry/node` instrumentation, `gen_ai` attributes, and multi-turn `Conversations`.
+- [DEV: Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02) — official challenge prompt, judging criteria, and rules.
 
 ## Honesty: limitations and caveats
 
@@ -216,7 +266,7 @@ When `v2-atomic-tx` correctly refuses a booking that would exceed 150 kW, that r
 - **Process-level Sentry environment tag:** Because `Sentry.init({ environment })` runs once per process, `voltlock.mode` (tag + span attribute) is the authoritative mode selector on concurrent experiment traces.
 - **Preview model:** `qwen/qwen3.8-27b` is a Preview model on Groq; re-check availability before reproducing later.
 - **Extra Neon services:** Only Neon **Postgres** (`DATABASE_URL`) is wired into VoltLock to keep the challenge submission minimal and login-free for judges.
-- **No `git` repo pushed yet & video pending:** Commit (with `.env` ignored), push, and record the narrated video from [`docs/DEMO.md`](docs/DEMO.md) before publishing.
+- **Video pending:** Record the narrated video from [`docs/DEMO.md`](docs/DEMO.md) and embed the link in [`docs/SUBMISSION.md`](docs/SUBMISSION.md) before publishing on DEV.
 
 ## How it works
 
