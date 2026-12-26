@@ -5,7 +5,7 @@ import type { ChatCompletionMessageParam } from "groq-sdk/resources/chat/complet
 import { z } from "zod";
 import { runDispatchAgent, type AgentRunResult } from "./agent.js";
 import { DEPOT_CAP_KW, VOLTLOCK_MODES, getConfig, type VoltLockMode } from "./config.js";
-import { DepotStore } from "./db/store.js";
+import { DepotStore, type PersistedRun } from "./db/store.js";
 import { checkAllInvariants } from "./domain/invariants.js";
 import { Sentry } from "./instrument.js";
 
@@ -101,9 +101,14 @@ interface RunSummary {
 const MAX_CONVERSATIONS = 50;
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_SSE_CLIENTS = 20;
-const recentRuns: RunSummary[] = [];
+const recentRuns: PersistedRun[] = [];
 const conversationHistories = new Map<string, ChatCompletionMessageParam[]>();
 const sseClients = new Set<express.Response>();
+
+if (store) {
+  const persisted = await store.listRuns(40);
+  recentRuns.push(...persisted);
+}
 
 function broadcastState(state: Awaited<ReturnType<typeof getState>>): void {
   if (sseClients.size === 0) return;
@@ -125,9 +130,16 @@ function setBoundedHistory(conversationId: string, messages: ChatCompletionMessa
   conversationHistories.set(conversationId, messages.slice(-MAX_HISTORY_MESSAGES));
 }
 
-function pushRun(summary: RunSummary): void {
+async function pushRun(summary: PersistedRun): Promise<void> {
   recentRuns.unshift(summary);
   if (recentRuns.length > 40) recentRuns.length = 40;
+  if (store) {
+    try {
+      await store.saveRun(summary);
+    } catch (err) {
+      Sentry.captureException(err);
+    }
+  }
 }
 
 async function getState() {
@@ -215,6 +227,22 @@ app.post("/api/seed", async (_req, res) => {
   }
 });
 
+app.post("/api/seed-day", async (_req, res) => {
+  if (!store) {
+    res.status(503).json({ error: "DATABASE_URL is not configured." });
+    return;
+  }
+  try {
+    await store.seedFullDay();
+    const state = await getState();
+    broadcastState(state);
+    res.json(state);
+  } catch (err) {
+    Sentry.captureException(err);
+    res.status(500).json({ error: err instanceof Error ? err.message : "Failed to load full-day schedule" });
+  }
+});
+
 const DispatchBodySchema = z.object({
   mode: z.enum(VOLTLOCK_MODES).default("v2-atomic-tx"),
   prompt: z.string().trim().min(1).max(1000),
@@ -278,7 +306,7 @@ app.post("/api/dispatch", async (req, res) => {
       replies: [result.finalReply],
       createdAt: new Date().toISOString(),
     };
-    pushRun(summary);
+    await pushRun(summary);
     broadcastState(state);
 
     res.json({ run: summary, state });
@@ -362,7 +390,7 @@ app.post("/api/burst", async (req, res) => {
       replies: [resA.finalReply, resB.finalReply],
       createdAt: new Date().toISOString(),
     };
-    pushRun(summary);
+    await pushRun(summary);
     broadcastState(state);
 
     res.json({ run: summary, state });

@@ -16,6 +16,7 @@
     "test": "vitest run",
     "smoke": "tsx --import ./src/instrument.ts scripts/smoke.ts",
     "db:check": "tsx scripts/db-check.ts",
+    "seed:history": "tsx scripts/seed-history.ts",
     "experiment": "tsx --import ./src/instrument.ts scripts/experiment.ts"
   },
   "dependencies": {
