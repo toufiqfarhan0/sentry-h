@@ -28,6 +28,7 @@ const el = {
   runDispatchBtn: document.getElementById("runDispatchBtn"),
   runBurstBtn: document.getElementById("runBurstBtn"),
   newConvBtn: document.getElementById("newConvBtn"),
+  seedDayBtn: document.getElementById("seedDayBtn"),
   resetSeedBtn: document.getElementById("resetSeedBtn"),
   exportRunsBtn: document.getElementById("exportRunsBtn"),
   convTag: document.getElementById("convTag"),
@@ -141,7 +142,8 @@ function renderBays(state) {
           const clampedEnd = Math.min(r.end_min, WIN_END);
           const leftPct = ((clampedStart - WIN_START) / (WIN_END - WIN_START)) * 100;
           const widthPct = Math.max(4, ((clampedEnd - clampedStart) / (WIN_END - WIN_START)) * 100);
-          return `<div class="bay-bar ${isFault ? "fault" : ""}" style="inset-inline-start:${leftPct}%;width:${widthPct}%" title="${escapeHtml(r.vehicle_id)} · ${Number(r.kw)} kW · ${fmtMin(r.start_min)}–${fmtMin(r.end_min)}">${Number(r.kw)} kW</div>`;
+          const label = widthPct >= 11 ? `${Number(r.kw)} kW` : "";
+          return `<div class="bay-bar ${isFault ? "fault" : ""}" style="inset-inline-start:${leftPct}%;width:${widthPct}%" title="${escapeHtml(r.vehicle_id)} · ${Number(r.kw)} kW · ${fmtMin(r.start_min)}–${fmtMin(r.end_min)}">${label}</div>`;
         })
         .join("");
       const summary = items.length
@@ -271,8 +273,26 @@ function setError(msg) {
 function setBusy(busy) {
   el.runDispatchBtn.disabled = busy;
   el.runBurstBtn.disabled = busy;
+  if (el.seedDayBtn) el.seedDayBtn.disabled = busy;
   el.resetSeedBtn.disabled = busy;
   el.newConvBtn.disabled = busy;
+}
+
+if (el.seedDayBtn) {
+  el.seedDayBtn.addEventListener("click", async () => {
+    setError("");
+    setBusy(true);
+    try {
+      const res = await fetch("/api/seed-day", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      renderState(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  });
 }
 
 async function fetchState() {

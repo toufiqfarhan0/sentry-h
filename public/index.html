@@ -83,7 +83,10 @@
               <h2>Charger bays</h2>
               <p class="panel-note">300 kW installed hardware behind one 150 kW cap.</p>
             </div>
-            <button type="button" class="btn-secondary" id="resetSeedBtn">Reset 90 kW seed</button>
+            <div class="btn-group-inline">
+              <button type="button" class="btn-secondary" id="seedDayBtn">Load full day</button>
+              <button type="button" class="btn-secondary" id="resetSeedBtn">Reset 90 kW seed</button>
+            </div>
           </div>
           <ul class="bay-list" id="bayList"></ul>
           <div class="violations-box" id="violationsBox" hidden></div>
@@ -146,7 +149,7 @@
         <div class="panel-head">
           <div>
             <h2>Session runs</h2>
-            <p class="panel-note">Domain rejections keep span status <code>ok</code> so Sentry Tool Errors tracks crashes only.</p>
+            <p class="panel-note">Persisted in Neon Postgres · domain rejections keep span status <code>ok</code> so Sentry Tool Errors tracks crashes only.</p>
           </div>
           <button type="button" class="btn-secondary" id="exportRunsBtn" disabled>Export JSON</button>
         </div>
