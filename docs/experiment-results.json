@@ -1,0 +1,158 @@
+{
+  "model": "qwen/qwen3.8-27b",
+  "trialsPerMode": 2,
+  "updatedAt": "2026-12-26T21:34:38.556Z",
+  "results": [
+    {
+      "mode": "baseline",
+      "trial": 1,
+      "scenarioId": "exp_baseline_t1_7f11",
+      "peakKw": 190,
+      "overload": true,
+      "violations": [
+        "Depot overload [600, 660): 190 kW > 150 kW (rows 53, 54, 55)"
+      ],
+      "llmCalls": 4,
+      "toolCalls": 2,
+      "rejectedCount": 0,
+      "inputTokens": 3426,
+      "outputTokens": 348,
+      "latencyMs": 1834,
+      "traceIds": [
+        "30b6e6bf175c4a8fa3a7289e49049dd6",
+        "b33463a3a13f449c8420c36f3f79d43d"
+      ],
+      "conversationIds": [
+        "conv_baseline_t1_7f11_a",
+        "conv_baseline_t1_7f11_b"
+      ]
+    },
+    {
+      "mode": "baseline",
+      "trial": 2,
+      "scenarioId": "exp_baseline_t2_a7bb",
+      "peakKw": 190,
+      "overload": true,
+      "violations": [
+        "Depot overload [600, 660): 190 kW > 150 kW (rows 56, 57, 58)"
+      ],
+      "llmCalls": 4,
+      "toolCalls": 2,
+      "rejectedCount": 0,
+      "inputTokens": 3426,
+      "outputTokens": 348,
+      "latencyMs": 2042,
+      "traceIds": [
+        "cfbb36eaeca340e2bcc95da3680386d7",
+        "a440428708474457a975efeff7fc8bb2"
+      ],
+      "conversationIds": [
+        "conv_baseline_t2_a7bb_a",
+        "conv_baseline_t2_a7bb_b"
+      ]
+    },
+    {
+      "mode": "v1-serial-control",
+      "trial": 1,
+      "scenarioId": "exp_v1-serial-control_t1_59b0",
+      "peakKw": 190,
+      "overload": true,
+      "violations": [
+        "Depot overload [600, 660): 190 kW > 150 kW (rows 61, 62, 63)"
+      ],
+      "llmCalls": 4,
+      "toolCalls": 2,
+      "rejectedCount": 0,
+      "inputTokens": 3426,
+      "outputTokens": 348,
+      "latencyMs": 1928,
+      "traceIds": [
+        "d762051a3e3c45af8c626e2413cf63e8",
+        "7d6e1d6fe00d48db9a39d7898da7f609"
+      ],
+      "conversationIds": [
+        "conv_v1-serial-control_t1_59b0_a",
+        "conv_v1-serial-control_t1_59b0_b"
+      ]
+    },
+    {
+      "mode": "v1-serial-control",
+      "trial": 2,
+      "scenarioId": "exp_v1-serial-control_t2_83c0",
+      "peakKw": 190,
+      "overload": true,
+      "violations": [
+        "Depot overload [600, 660): 190 kW > 150 kW (rows 64, 65, 66)"
+      ],
+      "llmCalls": 4,
+      "toolCalls": 2,
+      "rejectedCount": 0,
+      "inputTokens": 3426,
+      "outputTokens": 348,
+      "latencyMs": 1832,
+      "traceIds": [
+        "e2392f9d00e448dbbeb3e6c1b8a4593c",
+        "48a0e531e8b84dba821efd8b4b41901c"
+      ],
+      "conversationIds": [
+        "conv_v1-serial-control_t2_83c0_a",
+        "conv_v1-serial-control_t2_83c0_b"
+      ]
+    },
+    {
+      "mode": "v2-atomic-tx",
+      "trial": 1,
+      "scenarioId": "exp_v2-atomic-tx_t1_62b1",
+      "peakKw": 140,
+      "overload": false,
+      "violations": [],
+      "llmCalls": 4,
+      "toolCalls": 2,
+      "rejectedCount": 1,
+      "inputTokens": 3388,
+      "outputTokens": 500,
+      "latencyMs": 3760,
+      "traceIds": [
+        "86e43b1272de4ac0a3e55af35b213c1c",
+        "e401d29b4969481a887c7ab6dc34a29e"
+      ],
+      "conversationIds": [
+        "conv_v2-atomic-tx_t1_62b1_a",
+        "conv_v2-atomic-tx_t1_62b1_b"
+      ]
+    },
+    {
+      "mode": "v2-atomic-tx",
+      "trial": 2,
+      "scenarioId": "exp_v2-atomic-tx_t2_036b",
+      "peakKw": 140,
+      "overload": false,
+      "violations": [],
+      "llmCalls": 4,
+      "toolCalls": 2,
+      "rejectedCount": 1,
+      "inputTokens": 3388,
+      "outputTokens": 460,
+      "latencyMs": 3583,
+      "traceIds": [
+        "1df378f64a1343678677b9824f6afb16",
+        "37b94fe6c38c4f05b138cf2a239954ae"
+      ],
+      "conversationIds": [
+        "conv_v2-atomic-tx_t2_036b_a",
+        "conv_v2-atomic-tx_t2_036b_b"
+      ]
+    }
+  ],
+  "multiTurn": {
+    "conversationId": "conv_multiturn_46bf3d",
+    "turn1Trace": "bf44ef51b7b6432795e6586428dd5c88",
+    "turn2Trace": "dd363d74634c49c79c49a7b86e1335f6",
+    "turn1Tokens": 3263,
+    "turn2Tokens": 3953,
+    "turn2Rejected": 1,
+    "turn2Reply": "❌ **Booking rejected — capacity exceeded.**\n\n- **Vehicle:** EV-CHAT-2\n- **Bay:** 3\n- **Window:** 10:00–11:00 (600–660)\n- **Requested power:** 50 kW\n\n**Reason:** Adding 50 kW to the existing 140 kW load (BUS-41 @ 90 kW + EV-CHAT-1 @ 50 kW) would bring the total to **190 kW**, exceeding the **150 kW** depot breaker limit.\n\n**Current 10:00–11:00 load:**\n| Bay | Vehicle | kW |\n|-----|---------|-----|\n| 1 | BUS-41 | 90 |\n| 2 | EV-CHAT-1 | 50 |\n| **Total** | | **140 / 150 kW** |\n\nOnly **10 kW** of headroom remains, so a 50 kW booking on Bay 3 cannot be accommodated in this window. Options include:\n- Shifting EV-CHAT-2 to a later/earlier window with more headroom\n- Reducing the requested power (though Bay 3's minimum practical draw may still exceed 10 kW)\n- Coordinating with BUS-41 or EV-CHAT-1 to shorten their windows",
+    "finalPeakKw": 140,
+    "invariantOk": true
+  }
+}
