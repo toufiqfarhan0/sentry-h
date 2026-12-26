@@ -21,8 +21,7 @@ Local routes when running `npm start`:
 *(Note: Sentry's free Developer plan includes 1 user, so annotated Sentry screenshots are embedded below and all runs are reproducible locally via `.env.example`.)*
 
 ## Code
-<!-- PENDING: add public GitHub repository link once pushed -->
-MIT-licensed TypeScript source (`src/instrument.ts`, `src/agent.ts`, `src/db/store.ts`, `src/domain/invariants.ts`, `src/server.ts`, `scripts/smoke.ts`, `scripts/db-check.ts`, `scripts/experiment.ts`, `tests/`, `public/`).
+Public repository: https://github.com/toufiqfarhan0/sentry-h (MIT License — `src/`, `scripts/`, `tests/`, `public/`, `docs/`).
 
 ## How I Traced My Agent with Sentry
 - SDK: `@sentry/node` `11.29.0` initialized before app imports (`node --import ./dist/instrument.js dist/server.js`).
@@ -55,13 +54,26 @@ With `BUS-41` pre-seeded at `90 kW` (`[10:00, 11:00)`), two simultaneous `50 kW`
 *(Note: Both traces show `environment: baseline` in the header because the runner initialized Sentry once per process; the per-request tag `voltlock.mode` accurately records `v2-atomic-tx`.)*
 
 ## Traces and Screenshots
-Verified captures saved in `docs/screenshots/` (upload to DEV image host when publishing):
-- `sentry-explore-agents.png` — Explore → Agents (`16` runs, `36` LLM calls, `34,931` tokens, `$0.0257`, `0%` tool failure rate)
-- `sentry-ai-agents-dashboard.png` — Dashboards → AI Agents Overview (`dashboard/11229733`)
-- `sentry-trace-winner-e401d29b.png` — Winner trace `e401d29b4969481a887c7ab6dc34a29e` (`EV-B`, Bay 3, `COMMIT`, `3.28s`)
-- `sentry-trace-loser-86e43b12.png` — Loser trace `86e43b1272de4ac0a3e55af35b213c1c` (`EV-A`, Bay 2, `ROLLBACK`, `528.62ms` lock wait, `status: ok`, `3.52s`)
-- `sentry-conversation-multiturn.png` — Conversations view (`conv_multiturn_46bf3d`, 2 turns, `7.2K` tokens, `0` errors)
-- `neon-reservations.png` — Neon Postgres `public.reservations` confirming `BUS-41` (`90 kW`) + `EV-CHAT-1` (`50 kW`) = `140 kW`
+
+![Sentry AI Agents Overview dashboard](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-ai-agents-dashboard.png)
+
+![Sentry Explore Agents](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-explore-agents.png)
+
+**Winner trace `e401d29b4969481a887c7ab6dc34a29e` (`EV-B`, Bay 3 — `240.59ms` lock → `COMMIT`, `3.28s`):**
+![Sentry winner trace e401d29b](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-trace-winner-e401d29b.png)
+
+**Loser trace `86e43b1272de4ac0a3e55af35b213c1c` (`EV-A`, Bay 2 — `528.62ms` lock wait → `ROLLBACK`, `status: ok`, `3.52s`):**
+![Sentry loser trace 86e43b12](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-trace-loser-86e43b12.png)
+
+**Conversations bonus (`conv_multiturn_46bf3d` — 2 turns, `7.2K` tokens, `0` errors):**
+![Sentry Conversations multi-turn](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-conversation-multiturn.png)
+
+**Neon Postgres `public.reservations` confirming `BUS-41` (`90 kW`) + `EV-CHAT-1` (`50 kW`) = `140 kW`:**
+![Neon Postgres reservations](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/neon-reservations.png)
+
+**VoltLock UI (`/`, `/app`, `/pitch`):**
+![VoltLock landing page](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/voltlock-landing.png)
+![VoltLock live console](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/voltlock-app.png)
 
 ## Bonus
 - **Conversations:** `conv_smoke_8ee127d6` (`3` turns, `2` tools, `3,207` tokens, `$0.00232865`) and `conv_multiturn_46bf3d` (Turn 1 booked `EV-CHAT-1` row `72`, Turn 2 cleanly rejected `EV-CHAT-2` with exact load table and `finalPeakKw: 140`).
