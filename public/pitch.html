@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>VoltLock Pitch Deck</title>
+    <meta
+      name="description"
+      content="9-slide BlockFrame pitch deck explaining VoltLock and real Sentry Agent Tracing results."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=Inter:wght@500;700;800;900&family=JetBrains+Mono:wght@400..600&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/pitch.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="/" class="wordmark">VoltLock</a>
+        <nav class="nav-links" aria-label="Primary">
+          <a href="/#results">Results</a>
+          <a href="/#telemetry">Telemetry</a>
+          <a href="/pitch" class="nav-current">Pitch</a>
+          <a href="/app" class="nav-cta">Open console</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="stage-wrap">
+      <div class="stage-meta">
+        <span>Pitch · #sentrychallenge</span>
+        <span class="counter-pill" id="counter">01 / 09</span>
+      </div>
+
+      <div class="deck-stage" id="deckStage">
+        <!-- Slide 1: Cover (b-v11 Slide 1 layout) -->
+        <section class="slide bg-offwhite active">
+          <div class="s1-top">
+            <span class="pill bg-green">Sentry Agent Tracing</span>
+            <span class="s1-meta">150 kW cap · 4 bays · Neon + Groq</span>
+          </div>
+
+          <div class="s1-body">
+            <h1 class="xl-title s1-title">VoltLock</h1>
+            <p class="hero-sub s1-sub">
+              Two AI requests, one 150 kW depot breaker, and the silent race flat logs miss.
+            </p>
+          </div>
+
+          <div class="slide-foot">
+            <span>Hi, I’m Farhan · Controlled experiment · Real traces</span>
+            <span>Press → to read</span>
+          </div>
+        </section>
+
+        <!-- Slide 2: Split Problem (demo.studio Pitch beat 2 + b-v11 clarity) -->
+        <section class="slide bg-white">
+          <div>
+            <h2 class="lg-title">Same burst, two different stories</h2>
+          </div>
+          <div class="grid-2" style="margin:auto 0">
+            <article class="bf-card bg-blue tilt-l">
+              <span class="eyebrow">In flat logs</span>
+              <h3>Every request returned 200 OK</h3>
+              <p>
+                Two agents check a 90 kW bus. Each sees 90 + 50 = 140 kW headroom, calls
+                <code>reserve_charger</code>, and replies booked.
+              </p>
+            </article>
+            <article class="bf-card bg-pink tilt-r">
+              <span class="eyebrow">In the real depot</span>
+              <h3>The breaker hits 190 / 150 kW</h3>
+              <p>
+                EV-A (Bay 2) and EV-B (Bay 3) charge together on different bays at 10:00. A
+                single-column <code>UNIQUE</code> constraint cannot sum overlapping kW.
+              </p>
+            </article>
+          </div>
+          <div class="slide-foot">
+            <span>Four bays (300 kW hardware) behind one 150 kW depot breaker</span>
+            <span>Bay 1 (90 kW) + Bay 2 (50 kW) + Bay 3 (50 kW)</span>
+          </div>
+        </section>
+
+        <!-- Slide 3: Universal Statement (demo.studio Pitch beat 3) -->
+        <section class="slide bg-yellow">
+          <div style="margin:auto 0;width:100%">
+            <p class="xl-title" style="font-size:clamp(28px,4.4vw,58px);line-height:1.06;max-inline-size:21ch">
+              Thousands of AI agents hit this exact silent race whenever tool calls share one real-world limit.
+            </p>
+          </div>
+          <div class="slide-foot">
+            <span>No crash · No 500 error · Just broken state</span>
+            <span>Hidden from ordinary logs</span>
+          </div>
+        </section>
+
+        <!-- Slide 4: "That's why we built" Reveal (demo.studio Pitch beat 4) -->
+        <section class="slide bg-offwhite">
+          <div style="margin:auto 0;display:grid;gap:14px;justify-items:center;text-align:center">
+            <p class="hero-sub" style="margin:0">That’s why we built</p>
+            <div class="reveal-mark">
+              <span class="reveal-stars" aria-hidden="true">
+                <span class="reveal-star s1">★</span>
+                <span class="reveal-star s2">✦</span>
+                <span class="reveal-star s3">✧</span>
+                <span class="reveal-star s4">★</span>
+              </span>
+              <h2 class="xl-title">VoltLock</h2>
+            </div>
+            <p class="hero-sub" style="margin:6px 0 0;max-inline-size:40ch">
+              Sentry Agent Tracing watches the model, the tool, and the Postgres lock in one waterfall.
+              Zero fake sleeps. Zero mock traces.
+            </p>
+          </div>
+          <div class="slide-foot">
+            <span>qwen/qwen3.8-27b · @sentry/node 11.29.0 · Neon Postgres</span>
+            <span>MIT License · Open-weight model</span>
+          </div>
+        </section>
+
+        <!-- Slide 5: Give / Get Scenario (demo.studio Pitch beat 5) -->
+        <section class="slide bg-white">
+          <div>
+            <h2 class="lg-title">One scenario, three modes</h2>
+          </div>
+          <div class="give-get">
+            <ul class="bf-pills">
+              <li class="pill bg-cream">BUS-41 · 90 kW (Bay 1)</li>
+              <li class="pill bg-blue">EV-A · 50 kW (Bay 2)</li>
+              <li class="pill bg-pink">EV-B · 50 kW (Bay 3)</li>
+              <li class="pill bg-white">baseline / v1 / v2</li>
+            </ul>
+            <span class="fat-arrow" aria-hidden="true">→</span>
+            <div class="bf-card bg-green tilt-r" style="min-width:250px;max-width:340px">
+              <h3>Real trace + DB verdict</h3>
+              <p>
+                Identical prompt and seed. Either a 190 kW overload or a clean 140 kW refusal
+                backed by Sentry spans.
+              </p>
+            </div>
+          </div>
+          <div class="slide-foot">
+            <span>baseline is deliberately unlocked as the controlled experiment</span>
+            <span>v1-serial-control · v2-atomic-tx</span>
+          </div>
+        </section>
+
+        <!-- Slide 6: 7-Step Flow (demo.studio Pitch beat 6) -->
+        <section class="slide bg-offwhite">
+          <div>
+            <h2 class="lg-title">How one concurrent burst runs</h2>
+          </div>
+          <ol class="flow-grid">
+            <li class="flow-step">
+              <div class="flow-card bg-white">
+                <span class="step-num">Seed</span>
+                <p>BUS-41 holds 90 kW on Bay 1.</p>
+              </div>
+              <span class="flow-join" aria-hidden="true">→</span>
+            </li>
+            <li class="flow-step">
+              <div class="flow-card bg-white">
+                <span class="step-num">Burst</span>
+                <p>EV-A and EV-B fire via Promise.all.</p>
+              </div>
+              <span class="flow-join" aria-hidden="true">→</span>
+            </li>
+            <li class="flow-step">
+              <div class="flow-card bg-blue">
+                <span class="step-num">Agent</span>
+                <p>invoke_agent isolates each run.</p>
+              </div>
+              <span class="flow-join" aria-hidden="true">→</span>
+            </li>
+            <li class="flow-step">
+              <div class="flow-card bg-blue">
+                <span class="step-num">Groq</span>
+                <p>qwen3.8-27b picks tool calls.</p>
+              </div>
+              <span class="flow-join" aria-hidden="true">→</span>
+            </li>
+            <li class="flow-step">
+              <div class="flow-card bg-yellow">
+                <span class="step-num">Tool</span>
+                <p>reserve_charger runs inside span.</p>
+              </div>
+              <span class="flow-join" aria-hidden="true">→</span>
+            </li>
+            <li class="flow-step">
+              <div class="flow-card bg-pink">
+                <span class="step-num">Postgres</span>
+                <p>Neon I/O or advisory lock.</p>
+              </div>
+              <span class="flow-join" aria-hidden="true">→</span>
+            </li>
+            <li class="flow-step">
+              <div class="flow-card bg-green">
+                <span class="step-num">Sentry</span>
+                <p>Spans, tokens, cost, chats.</p>
+              </div>
+            </li>
+          </ol>
+          <div class="slide-foot">
+            <span>Pre-warmed pool.max = 4 over real TLS socket I/O</span>
+            <span>check_depot_load + reserve_charger</span>
+          </div>
+        </section>
+
+        <!-- Slide 7: Sentry Surfaces (Challenge Template Match) -->
+        <section class="slide bg-white">
+          <div>
+            <h2 class="lg-title">Every Sentry surface we traced</h2>
+          </div>
+          <div class="grid-3">
+            <article class="bf-card bg-cream">
+              <h3>AI Agents Dashboard</h3>
+              <p>Overview, Models, and Tools track <code>qwen/qwen3.8-27b</code> calls, tokens, and error rates.</p>
+            </article>
+            <article class="bf-card bg-blue">
+              <h3>AI Spans Waterfall</h3>
+              <p><code>gen_ai.invoke_agent</code>, <code>gen_ai.chat</code>, and <code>gen_ai.execute_tool</code> nested cleanly.</p>
+            </article>
+            <article class="bf-card bg-green">
+              <h3>Clean Tool Rejections</h3>
+              <p>Expected refusals stay span status <code>ok</code> so Tool Errors reports crashes only.</p>
+            </article>
+            <article class="bf-card bg-pink">
+              <h3>pg DB Spans</h3>
+              <p>Exposes <code>BEGIN</code>, <code>pg_advisory_xact_lock</code>, <code>INSERT</code>, and <code>ROLLBACK</code> timing.</p>
+            </article>
+            <article class="bf-card bg-yellow">
+              <h3>Conversations Bonus</h3>
+              <p><code>withIsolationScope</code> + <code>setConversationId</code> replays <code>conv_multiturn_46bf3d</code>.</p>
+            </article>
+            <article class="bf-card bg-white">
+              <h3>Cost Estimate Surprise</h3>
+              <p>Sentry estimated $0.45 / $3.20 per 1M vs Groq’s published $0.80 / $4.00 rate.</p>
+            </article>
+          </div>
+          <div class="slide-foot">
+            <span>Project: toufiqfarhanorg/voltlock-agent</span>
+            <span>Matches all challenge submission sections</span>
+          </div>
+        </section>
+
+        <!-- Slide 8: What the Traces Showed (Challenge Prompt 1, 2, 3 + Real Waterfall) -->
+        <section class="slide bg-offwhite">
+          <div>
+            <h2 class="lg-title">What the real traces showed</h2>
+          </div>
+          <div class="proof-layout">
+            <div class="stat-grid-2">
+              <div class="stat-card bg-pink">
+                <span class="stat-num">10 / 10</span>
+                <span class="stat-label">baseline DB overloads (190 kW)</span>
+              </div>
+              <div class="stat-card bg-yellow">
+                <span class="stat-num">2 / 2</span>
+                <span class="stat-label">v1-serial LLM overloads (190 kW)</span>
+              </div>
+              <div class="stat-card bg-blue">
+                <span class="stat-num">241 vs 529</span>
+                <span class="stat-label">ms advisory lock winner vs waiter</span>
+              </div>
+              <div class="stat-card bg-green">
+                <span class="stat-num">0 / 10</span>
+                <span class="stat-label">v2-atomic-tx overloads (140 kW)</span>
+              </div>
+            </div>
+            <pre class="bf-code-compact"><code>// Winner e401d29b · EV-B Bay 3 (COMMIT)
+BEGIN                        240ms
+pg_advisory_xact_lock(1)     241ms
+SELECT -&gt; INSERT -&gt; COMMIT   722ms
+
+// Loser  86e43b12 · EV-A Bay 2 (ROLLBACK)
+BEGIN                        241ms
+pg_advisory_xact_lock(1)     529ms  &lt;-- waited
+SELECT (sees 140 kW)         244ms
+ROLLBACK (span status: ok)   245ms</code></pre>
+          </div>
+          <div class="slide-foot">
+            <span>Safety delta vs baseline: +1.73s avg latency · +94 avg tokens (+2.5%)</span>
+            <span>docs/experiment-results.json</span>
+          </div>
+        </section>
+
+        <!-- Slide 9: Thank you (demo.studio Pitch beat 9 + BlockFrame close frame) -->
+        <section class="slide bg-black">
+          <div class="close-frame">
+            <span class="pill bg-pink">Thank you</span>
+            <h2 class="xl-title" style="color:#fff">Don’t trust green logs.<br />Trace the race.</h2>
+            <p style="margin:0;font-size:clamp(16px,1.8vw,22px);font-weight:500;color:#fffdf5">
+              VoltLock · #sentrychallenge · Controlled EV depot concurrency experiment
+            </p>
+            <div class="btn-row">
+              <a href="/app" class="bf-btn bf-btn-dark">Open live console</a>
+              <a href="/" class="bf-btn bg-white">Back to landing</a>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="controls">
+        <button type="button" class="bf-btn bg-white" id="prevBtn">← Back</button>
+        <div class="dots" id="dots" aria-label="Slide selector"></div>
+        <button type="button" class="bf-btn bg-yellow" id="nextBtn">Continue →</button>
+      </div>
+    </main>
+
+    <script type="module" src="/pitch.js"></script>
+  </body>
+</html>
