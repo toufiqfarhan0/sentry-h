@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>VoltLock — EV Depot Load Dispatcher</title>
+    <meta
+      name="description"
+      content="Controlled experiment tracing a 150 kW EV fast-charging depot agent with Sentry Agent Tracing."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to dispatcher</a>
+
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="wordmark-block">
+          <a href="/" class="wordmark">VoltLock</a>
+        </div>
+
+        <div class="topbar-controls">
+          <fieldset class="mode-switch" aria-label="Execution mode">
+            <legend class="sr-only">Execution mode</legend>
+            <label>
+              <input type="radio" name="mode" value="baseline" />
+              <span>Unsafe</span>
+            </label>
+            <label>
+              <input type="radio" name="mode" value="v1-serial-control" />
+              <span>Serial</span>
+            </label>
+            <label>
+              <input type="radio" name="mode" value="v2-atomic-tx" checked />
+              <span>Locked</span>
+            </label>
+          </fieldset>
+
+          <div class="peak-badge" id="peakBadge" data-state="safe" aria-live="polite">
+            <span class="peak-label">Peak</span>
+            <span class="peak-value mono" id="peakValue">0 / 150 kW</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="shell">
+      <section class="intro-band" aria-label="Experiment context">
+        <h1>Shared 150 kW charger envelope under concurrent agent dispatch</h1>
+        <p>
+          Two concurrent 50 kW bookings race against a pre-seeded 90 kW bus on Bay 1.
+          In <code>baseline</code> (deliberately unsafe, unlocked read-modify-write), both checks can pass
+          even when combined load crosses 150 kW. Compare against <code>v1-serial-control</code> and
+          <code>v2-atomic-tx</code>.
+        </p>
+        <p class="mode-hint" id="modeHint">
+          <strong>Locked (<code>v2-atomic-tx</code>):</strong> Acquires <code>pg_advisory_xact_lock(1)</code> inside one Postgres transaction so concurrent bookings stay within 150 kW.
+        </p>
+        <p class="env-status mono" id="envStatus">Loading runtime status…</p>
+      </section>
+
+      <section class="hero-grid" aria-label="Live load envelope and charger bays">
+        <article class="panel chart-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Load envelope (08:00–14:00)</h2>
+              <p class="panel-note">Stacked confirmed reservations vs. 150 kW breaker limit.</p>
+            </div>
+            <span class="status-pill" id="invariantPill" data-state="safe">Within limit</span>
+          </div>
+          <div class="chart-wrap" id="loadChartWrap" role="img" aria-label="EV depot load curve against 150 kW cap"></div>
+        </article>
+
+        <article class="panel bays-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Charger bays</h2>
+              <p class="panel-note">300 kW installed hardware behind one 150 kW cap.</p>
+            </div>
+            <button type="button" class="btn-secondary" id="resetSeedBtn">Reset 90 kW seed</button>
+          </div>
+          <ul class="bay-list" id="bayList"></ul>
+          <div class="violations-box" id="violationsBox" hidden></div>
+        </article>
+      </section>
+
+      <section class="ops-grid" aria-label="Dispatch controls and latest trace outcome">
+        <article class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Dispatch console</h2>
+              <p class="panel-note">One agent, two tools: <code>check_depot_load</code> and <code>reserve_charger</code>.</p>
+            </div>
+            <span class="mono conv-tag" id="convTag">New conversation</span>
+          </div>
+
+          <div class="field-group">
+            <label for="promptInput">Request</label>
+            <textarea
+              id="promptInput"
+              rows="3"
+              placeholder="Check load from 10:00 (600) to 11:00 (660), then reserve bay 2 for EV-A at 50 kW from 600 to 660."
+            ></textarea>
+          </div>
+
+          <div class="action-row">
+            <button type="button" class="btn-primary" id="runDispatchBtn">Run dispatch</button>
+            <button type="button" class="btn-secondary" id="runBurstBtn">Run 2-user burst</button>
+            <button type="button" class="btn-secondary" id="newConvBtn">New chat</button>
+          </div>
+
+          <div class="preset-row" aria-label="Quick prompts">
+            <button type="button" class="preset-btn" data-prompt="Check the depot load from 10:00 (600) to 11:00 (660), then reserve bay 2 for EV-A at 50 kW from 600 to 660.">
+              Book valid 50 kW (Bay 2)
+            </button>
+            <button type="button" class="preset-btn" data-prompt="Now try booking bay 3 for EV-B at 50 kW from 10:00 (600) to 11:00 (660).">
+              Follow-up turn (Bay 3)
+            </button>
+            <button type="button" class="preset-btn" data-prompt="Reserve bay 2 for EV-A at 50 kW (600-660) and bay 3 for EV-B at 50 kW (600-660) right now.">
+              Parallel pair (190 kW risk)
+            </button>
+          </div>
+          <p class="inline-error" id="actionError" role="alert" hidden></p>
+        </article>
+
+        <article class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Latest agent reply vs. database state</h2>
+              <p class="panel-note">Compares prose claimed by the model against actual Postgres rows.</p>
+            </div>
+          </div>
+          <div class="reply-feed" id="replyFeed">
+            <p class="empty-state">No run executed yet in this session.</p>
+          </div>
+        </article>
+      </section>
+
+      <section class="panel ledger-panel" aria-label="Session runs ledger">
+        <div class="panel-head">
+          <div>
+            <h2>Session runs</h2>
+            <p class="panel-note">Domain rejections keep span status <code>ok</code> so Sentry Tool Errors tracks crashes only.</p>
+          </div>
+          <button type="button" class="btn-secondary" id="exportRunsBtn" disabled>Export JSON</button>
+        </div>
+        <div class="table-scroll">
+          <table class="runs-table">
+            <thead>
+              <tr>
+                <th>Mode</th>
+                <th>Kind</th>
+                <th>Peak kW</th>
+                <th>Check</th>
+                <th>LLM</th>
+                <th>Tools</th>
+                <th>Rejected</th>
+                <th>Tokens</th>
+                <th>Latency</th>
+                <th>Trace ID</th>
+              </tr>
+            </thead>
+            <tbody id="runsBody">
+              <tr>
+                <td colspan="10" class="empty-cell">No runs recorded yet.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
