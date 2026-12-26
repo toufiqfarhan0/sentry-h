@@ -1,0 +1,24 @@
+# VoltLock — Demo Video Voiceover Script
+
+Matches the plain-language, example-first rhythm of `boxed-b11/boxed-voiceover-script.txt` (including the opening privacy/voice note) and aligns with every requirement of the **Sentry Agent Tracing Challenge** (`#sentrychallenge`).
+
+## 0:00 — Intro & Note (on `/` or `/pitch` Slide 1)
+"Hi everyone, I'm Farhan, and this is my submission for the Sentry Agent Tracing Challenge. It's called VoltLock. Quick note up front — I'm keeping my face covered for privacy, and this is my real voice. Every developer knows how to spot a crashed AI agent: red stack trace, 500 error, instant alert. The harder bug is when every span returns green `ok` — and the real world still breaks."
+
+## 0:25 — The 3-Second Example (on `/pitch` Slides 2–3)
+"Picture a 150-kilowatt EV fast-charging depot with four bays: two 100 kW chargers and two 50 kW chargers. That's 300 kW of hardware behind one 150 kW breaker. Let me give you a quick example. BUS-41 is already charging on Bay 1 at 90 kW from 10:00 to 11:00, leaving 60 kW of headroom. Now two drivers request 50 kW at the exact same moment — EV-A on Bay 2, and EV-B on Bay 3. Alone, each one fits: 90 plus 50 is 140. Together, they hit 190 kW and trip the breaker. A single-column `UNIQUE` constraint can't stop that, because they're two different bays — and ordinary logs show two green 200 OKs."
+
+## 1:00 — Why Sentry Agent Tracing? (on `/pitch` Slides 4–6)
+"Now the real question: why does this need Sentry Agent Tracing? If you only look at flat logs or model replies, both agents sound completely confident. That's why we built VoltLock — a controlled experiment using Groq's open-weight `qwen/qwen3.8-27b` model, `@sentry/node` 11.29.0, and real async Neon PostgreSQL. To be completely upfront: `baseline` is deliberately unlocked so we can measure the race over real database socket I/O — zero fake sleeps, zero mock traces. Then we test a common quick fix, `v1-serial-control`, which turns `parallel_tool_calls` off. And finally `v2-atomic-tx`, which checks out one Postgres client and holds `pg_advisory_xact_lock` across the check and insert."
+
+## 1:35 — Live Demo Walkthrough (on `/app`)
+"Let's see the live demo running against Neon Postgres, Groq, and Sentry. Here on `/app`, Bay 1 is seeded with BUS-41 at 90 kW. In `baseline`, when I click Run 2-user burst, both agents check 90 kW, both insert 50 kW, and the load chart spikes red to 190 over 150 kW — even though every tool call returned green. Switch to `v1-serial-control` and run it again: still 190 kW, 2 out of 2 times, because turning off parallel tool calls only serializes one model turn, not two concurrent users. Now switch to `v2-atomic-tx`: one booking commits at 140 kW, the second is rejected cleanly, and the depot stays green."
+
+## 2:15 — What Sentry Traces Showed (Sentry UI)
+"Here's the proof straight inside Sentry. In Dashboards / Explore → AI Agents, we see our model calls, tool calls, tokens, and estimated cost for `qwen/qwen3.8-27b`. Open the AI Spans waterfall for the simultaneous `v2-atomic-tx` burst: the winner (`e401d29b`) acquired `pg_advisory_xact_lock` in 241 milliseconds, inserted, and ran `COMMIT`. The loser (`86e43b12`) waited 529 milliseconds on the exact same lock, read the updated 140 kW total, and ran `ROLLBACK`. And notice how I kept expected domain rejections at span status `ok` with `voltlock.outcome` and `voltlock.rejection_reason` attached — so Sentry's Tool Errors widget tracks real crashes instead of making the safe fix look worse than the broken baseline."
+
+## 2:55 — Performance, Bonus Findings & Honest Boundaries (on `/pitch` Slides 7–8)
+"Across 10 direct Neon Postgres trials per mode: `baseline` overloaded 10 out of 10 times at 190 kW; `v2-atomic-tx` overloaded 0 out of 10 times at 140 kW, and valid single bookings still succeed. Across full-stack LLM bursts, that safety cost +1.73 seconds of average latency and +94 average tokens (+2.5%). Two bonus findings from the traces: first, our multi-turn chat `conv_multiturn_46bf3d` inside Sentry Conversations booked EV-CHAT-1 on turn 1 and cleanly refused EV-CHAT-2 on turn 2 with the exact load table. Second, Sentry estimated `qwen/qwen3.8-27b` at roughly $0.45 / $3.20 per million tokens versus Groq's published $0.80 / $4.00 — a great reminder that Sentry's cost widget is an estimate, not an invoice. To be honest about boundaries: Sentry's free Developer plan has 1 user so judges see annotated screenshots rather than a shared login, and Groq's free-tier quota capped our full-stack LLM bursts at 2 per mode alongside 10 direct Postgres trials per mode."
+
+## 3:35 — Close (on `/pitch` Slide 9)
+"Don't trust green logs — trace the race. VoltLock is MIT-licensed, and the code, raw `docs/experiment-results.json`, and full Sentry screenshots are linked in the post below. Thank you so much!"
