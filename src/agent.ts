@@ -126,7 +126,11 @@ export async function runDispatchAgent(opts: RunAgentOptions): Promise<AgentRunR
         attributes: {
           "gen_ai.operation.name": "invoke_agent",
           "gen_ai.agent.name": "VoltLockDispatchAgent",
+          "gen_ai.request.model": opts.model,
           "gen_ai.conversation.id": opts.conversationId,
+          "gen_ai.input.messages": JSON.stringify([
+            { role: "user", parts: [{ type: "text", content: opts.userPrompt }] },
+          ]),
           "voltlock.mode": opts.mode,
           ...(opts.scenarioId ? { "voltlock.scenario_id": opts.scenarioId } : {}),
         },
@@ -303,6 +307,18 @@ export async function runDispatchAgent(opts: RunAgentOptions): Promise<AgentRunR
         if (!finalReply) {
           finalReply = `Agent stopped after ${maxSteps} steps without a final text reply.`;
         }
+        // Record VoltLock rollups on the agent span without duplicating gen_ai.usage.*
+        // (groqIntegration already emits token counts on each gen_ai.chat span).
+        agentSpan.setAttribute(
+          "gen_ai.output.messages",
+          JSON.stringify([{ role: "assistant", parts: [{ type: "text", content: finalReply }] }])
+        );
+        agentSpan.setAttribute("voltlock.llm_calls", llmCalls);
+        agentSpan.setAttribute("voltlock.tool_calls", toolCalls);
+        agentSpan.setAttribute("voltlock.rejected_count", rejectedCount);
+        agentSpan.setAttribute("voltlock.input_tokens", inputTokens);
+        agentSpan.setAttribute("voltlock.output_tokens", outputTokens);
+        agentSpan.setAttribute("voltlock.latency_ms", Date.now() - startMs);
       }
     );
   });
