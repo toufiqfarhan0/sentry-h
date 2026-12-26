@@ -47,7 +47,8 @@ vi.mock("groq-sdk", () => ({
 }));
 
 import { runDispatchAgent } from "../src/agent.js";
-import { DepotStore } from "../src/db/store.js";
+import { DepotStore, FULL_DAY_SCHEDULE } from "../src/db/store.js";
+import { checkAllInvariants } from "../src/domain/invariants.js";
 
 const BAYS: Bay[] = [
   { bay_id: 1, depot_id: 1, label: "Bay 1 (100 kW)", max_kw: 100 },
@@ -122,6 +123,22 @@ describe("DepotStore validation & atomic transaction SQL contract", () => {
     expect(executed.some((s) => s.startsWith("COMMIT"))).toBe(false);
     expect(release).toHaveBeenCalledTimes(1);
     await store.close();
+  });
+
+  it("keeps FULL_DAY_SCHEDULE strictly within 150 kW and preserves the 90 kW race window", () => {
+    const rows: Reservation[] = FULL_DAY_SCHEDULE.map((item, i) => ({
+      id: i + 1,
+      depot_id: 1,
+      ...item,
+      created_at: "2026-12-27T00:00:00Z",
+    }));
+    const report = checkAllInvariants(rows, BAYS, 150);
+    expect(report.ok).toBe(true);
+    expect(report.peak_kw).toBeLessThanOrEqual(150);
+    const raceWindow = rows.filter((r) => r.start_min < 660 && r.end_min > 600);
+    expect(raceWindow).toHaveLength(1);
+    expect(raceWindow[0]?.kw).toBe(90);
+    expect(raceWindow[0]?.vehicle_id).toBe("BUS-41");
   });
 });
 
