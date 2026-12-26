@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>VoltLock — EV Depot Concurrency &amp; Sentry Agent Tracing</title>
+    <meta
+      name="description"
+      content="Controlled experiment tracing concurrent 50 kW EV fast-charger bookings against a 150 kW cap with Sentry Agent Tracing."
+    />
+    <meta name="page-type" content="software" />
+    <meta name="site-kind" content="software" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/landing.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="nav">
+      <div class="wrap nav-inner">
+        <a href="/" class="wordmark">VoltLock</a>
+        <nav class="nav-links" aria-label="Primary">
+          <a href="#results">Results</a>
+          <a href="#telemetry">Telemetry</a>
+          <a href="/pitch">Pitch</a>
+          <a href="/app" class="btn btn-primary btn-sm">Open console</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- Screen 1: Hero Collage (dealt by tasteskill) -->
+      <section class="hero wrap">
+        <div class="hero-copy">
+          <h1>Trace the race behind a 150 kW limit</h1>
+          <p class="lead">
+            Two simultaneous 50 kW bookings race against a pre-seeded 90 kW bus on Neon PostgreSQL.
+            VoltLock exposes why unlocked checks overload the depot while every span reports green.
+          </p>
+          <div class="hero-actions">
+            <a href="/app" class="btn btn-primary">Open live console</a>
+          </div>
+          <p class="fact-line mono">qwen/qwen3.8-27b · @sentry/node 11.29.0 · 150 kW cap</p>
+        </div>
+
+        <div class="hero-art" aria-label="Real Sentry advisory lock waterfall">
+          <div class="app-frame">
+            <div class="frame-bar mono">
+              <span>sentry / voltlock-agent / v2-atomic-tx</span>
+              <span class="status-ok">0% errors</span>
+            </div>
+
+            <div class="waterfall">
+              <div class="wf-group">
+                <div class="wf-head mono">
+                  <span>e401d29b · EV-B (Bay 3)</span>
+                  <span class="wf-badge commit">COMMIT</span>
+                </div>
+                <div class="wf-row">
+                  <span class="wf-name mono">chat qwen3.8-27b</span>
+                  <span class="wf-track"><span class="wf-bar bar-llm" style="left: 0%; width: 15%"></span></span>
+                  <span class="wf-ms mono">455ms</span>
+                </div>
+                <div class="wf-row">
+                  <span class="wf-name mono">pg_advisory_xact_lock</span>
+                  <span class="wf-track"><span class="wf-bar bar-lock" style="left: 28%; width: 10%"></span></span>
+                  <span class="wf-ms mono">241ms</span>
+                </div>
+                <div class="wf-row">
+                  <span class="wf-name mono">INSERT + COMMIT</span>
+                  <span class="wf-track"><span class="wf-bar bar-ok" style="left: 50%; width: 18%"></span></span>
+                  <span class="wf-ms mono">481ms</span>
+                </div>
+              </div>
+
+              <div class="wf-divider"></div>
+
+              <div class="wf-group">
+                <div class="wf-head mono">
+                  <span>86e43b12 · EV-A (Bay 2)</span>
+                  <span class="wf-badge rollback">ROLLBACK</span>
+                </div>
+                <div class="wf-row">
+                  <span class="wf-name mono">chat qwen3.8-27b</span>
+                  <span class="wf-track"><span class="wf-bar bar-llm" style="left: 0%; width: 26%"></span></span>
+                  <span class="wf-ms mono">895ms</span>
+                </div>
+                <div class="wf-row">
+                  <span class="wf-name mono">pg_advisory_xact_lock</span>
+                  <span class="wf-track"><span class="wf-bar bar-wait" style="left: 38%; width: 24%"></span></span>
+                  <span class="wf-ms mono">529ms</span>
+                </div>
+                <div class="wf-row">
+                  <span class="wf-name mono">SELECT + ROLLBACK</span>
+                  <span class="wf-track"><span class="wf-bar bar-refuse" style="left: 62%; width: 18%"></span></span>
+                  <span class="wf-ms mono">490ms</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="result-chip">
+            <div class="chip-row">
+              <span class="chip-label">baseline (unlocked)</span>
+              <span class="mono chip-val fault">190 / 150 kW</span>
+            </div>
+            <div class="chip-row">
+              <span class="chip-label">v2-atomic-tx (locked)</span>
+              <span class="mono chip-val ok">140 / 150 kW</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Screen 2: Architectural contrast band (--p-inv-bg: #eff0f1) -->
+      <section id="results" class="band-inv">
+        <div class="wrap section-pad">
+          <div class="section-head">
+            <h2>Three modes against real Neon Postgres</h2>
+            <p>
+              <code>baseline</code> is deliberately unlocked as the controlled experiment. Zero fake sleeps,
+              zero mock traces, every executed trial recorded verbatim.
+            </p>
+          </div>
+
+          <div class="mode-grid">
+            <article class="mode-col">
+              <span class="mode-tag mono">01 · baseline</span>
+              <h3>Unlocked RMW</h3>
+              <p class="mode-stat mono fault-inv">10 / 10 DB overloads</p>
+              <p>
+                Separate autocommit <code>SELECT</code> → check → <code>INSERT</code> queries let both 50 kW
+                requests read 90 kW and push the depot to 190 kW.
+              </p>
+              <p class="mode-meta mono">LLM bursts: 2/2 overload · 1,938ms avg</p>
+            </article>
+
+            <article class="mode-col">
+              <span class="mode-tag mono">02 · v1-serial-control</span>
+              <h3>parallel_tool_calls: false</h3>
+              <p class="mode-stat mono fault-inv">2 / 2 LLM overloads</p>
+              <p>
+                Serializing tool calls inside one model turn does not stop two separate users from racing
+                against the same 90 kW bus at the same instant.
+              </p>
+              <p class="mode-meta mono">LLM bursts: 2/2 overload · 1,880ms avg</p>
+            </article>
+
+            <article class="mode-col">
+              <span class="mode-tag mono">03 · v2-atomic-tx</span>
+              <h3>pg_advisory_xact_lock</h3>
+              <p class="mode-stat mono ok-inv">0 / 10 DB overloads</p>
+              <p>
+                One checked-out Postgres client holds a bigint advisory lock across check and write.
+                Valid bookings succeed at 140 kW; conflicting ones roll back cleanly.
+              </p>
+              <p class="mode-meta mono">LLM bursts: 0/2 overload · 3,672ms avg</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Screen 3: Real Sentry telemetry findings -->
+      <section id="telemetry" class="wrap section-pad">
+        <div class="split-telemetry">
+          <div class="telemetry-copy">
+            <h2>What Sentry reported across 36 model calls</h2>
+            <p>
+              Expected capacity rejections keep span status <code>ok</code> with
+              <code>voltlock.outcome</code> attached, so Sentry’s Tool Errors widget tracks real crashes
+              rather than penalizing working safety checks.
+            </p>
+            <p>
+              Bonus finding: Sentry estimated <code>qwen/qwen3.8-27b</code> at roughly
+              <code>$0.45 / $3.20</code> per 1M tokens on span <code>a156f949</code> versus Groq’s published
+              <code>$0.80 / $4.00</code> per 1M rate.
+            </p>
+          </div>
+
+          <div class="table-wrap">
+            <table class="ledger">
+              <thead>
+                <tr>
+                  <th>Metric (toufiqfarhanorg/voltlock-agent)</th>
+                  <th class="num">Measured</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>reserve_charger</code> calls / failure rate</td>
+                  <td class="num mono">17 / 0%</td>
+                </tr>
+                <tr>
+                  <td><code>check_depot_load</code> calls / failure rate</td>
+                  <td class="num mono">3 / 0%</td>
+                </tr>
+                <tr>
+                  <td><code>qwen/qwen3.8-27b</code> calls / total tokens</td>
+                  <td class="num mono">36 / 34,931</td>
+                </tr>
+                <tr>
+                  <td>Sentry estimated total cost (24h)</td>
+                  <td class="num mono">$0.0257 (~$0.03)</td>
+                </tr>
+                <tr>
+                  <td>Multi-turn chat <code>conv_multiturn_46bf3d</code></td>
+                  <td class="num mono">7,216 tok · 140 kW</td>
+                </tr>
+                <tr>
+                  <td>Safety cost delta (<code>v2</code> vs <code>baseline</code>)</td>
+                  <td class="num mono">+1.73s · +94 tok</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Real-world references -->
+      <section id="references" class="wrap section-pad references-band">
+        <div class="section-head">
+          <h2>Why this problem exists in production</h2>
+          <p>
+            VoltLock isolates a real class of bug: AI agents sitting between a read tool and a write tool
+            on shared physical capacity over pooled Postgres.
+          </p>
+        </div>
+        <ul class="ref-list">
+          <li>
+            <a href="https://openchargealliance.org/protocols/open-charge-point-protocol/" target="_blank" rel="noopener noreferrer">
+              Open Charge Alliance: OCPP 2.0.1 Smart Charging
+            </a>
+            <span>Shared site power limits and composite charging schedules across commercial EV depots.</span>
+          </li>
+          <li>
+            <a href="https://www.postgresql.org/docs/current/explicit-locking.html" target="_blank" rel="noopener noreferrer">
+              PostgreSQL Docs: Explicit &amp; Advisory Locking
+            </a>
+            <span>Transaction-scoped locks (<code>pg_advisory_xact_lock</code>) release automatically on <code>COMMIT</code> or <code>ROLLBACK</code>.</span>
+          </li>
+          <li>
+            <a href="https://neon.com/docs/connect/connection-pooling" target="_blank" rel="noopener noreferrer">
+              Neon Docs: PgBouncer Connection Pooling
+            </a>
+            <span>Why transaction pooling breaks session-level locks and requires transaction-scoped primitives.</span>
+          </li>
+          <li>
+            <a href="https://docs.sentry.io/concepts/key-terms/agent-tracing/" target="_blank" rel="noopener noreferrer">
+              Sentry Docs: Agent Tracing Overview
+            </a>
+            <span>How agent runs, LLM calls, tool spans, and token usage connect in one waterfall.</span>
+          </li>
+          <li>
+            <a href="https://docs.sentry.io/platforms/javascript/guides/node/agent-tracing/" target="_blank" rel="noopener noreferrer">
+              Sentry Docs: Agent Tracing for Node.js
+            </a>
+            <span>SDK instrumentation, <code>gen_ai</code> attributes, and multi-turn <code>Conversations</code> setup.</span>
+          </li>
+          <li>
+            <a href="https://dev.to/challenges/sentry-2026-12-02" target="_blank" rel="noopener noreferrer">
+              DEV: Sentry Agent Tracing Challenge
+            </a>
+            <span>Official challenge prompt, judging criteria, and submission requirements.</span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- Closing -->
+      <section class="wrap closing">
+        <h2>Inspect the live console.</h2>
+        <div class="hero-actions" style="justify-content:center;margin:0">
+          <a href="/app" class="btn btn-primary">Open live console</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="wrap footer">
+      <span>VoltLock · Sentry Agent Tracing Challenge</span>
+      <span>MIT License · Controlled experiment</span>
+    </footer>
+  </body>
+</html>
