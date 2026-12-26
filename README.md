@@ -26,6 +26,7 @@ A 150 kW EV fast-charging depot can hold 300 kW of hardware across four bays —
   - [Why domain rejections keep span status `ok`](#why-domain-rejections-keep-span-status-ok)
 - [Screenshots & traces](#screenshots--traces)
 - [How this meets the challenge prompt](#how-this-meets-the-challenge-prompt)
+- [Why Sentry & how it helped](#why-sentry--how-it-helped)
 - [Production references](#production-references)
 - [Honesty: limitations and caveats](#honesty-limitations-and-caveats)
 - [How it works](#how-it-works)
@@ -232,8 +233,12 @@ When `v2-atomic-tx` correctly refuses a booking that would exceed 150 kW, that r
 #### Multi-turn Conversations bonus (`conv_multiturn_46bf3d` — `7.2K` tokens · `0` errors)
 ![Sentry Conversations multi-turn](docs/screenshots/sentry-conversation-multiturn.png)
 
-#### Neon Postgres `public.reservations` (`rough-bird-22801666` / `production`)
+#### Neon Postgres `public.reservations` & `public.experiment_runs` (`rough-bird-22801666` / `production`)
 ![Neon Postgres reservations](docs/screenshots/neon-reservations.png)
+![Neon Postgres experiment runs](docs/screenshots/neon-experiment-runs.png)
+
+#### Live concurrent burst trace `38d29c1841634c9abe54127850214287` (`POST /api/burst` — `8.25s`, `64` spans, 2 overlapping agents)
+![Sentry concurrent burst trace 38d29c18](docs/screenshots/sentry-burst-38d29c18.png)
 
 ## How this meets the challenge prompt
 
@@ -246,6 +251,20 @@ When `v2-atomic-tx` correctly refuses a booking that would exceed 150 kW, that r
 - **Open-weight model & open-source harness:** `qwen/qwen3.8-27b` + small MIT-licensed TypeScript agent loop.
 - **Demo & testing access:** Narrated video script ready in [`docs/DEMO.md`](docs/DEMO.md). Because Sentry's free Developer plan includes 1 user, judges inspect the embedded screenshots above and can reproduce every run locally via `.env.example` (zero login required inside VoltLock itself).
 - **Judging criteria alignment:** Meaningful use of Sentry Agent Tracing (AI Agents Dashboard, AI Spans waterfall, Conversations, span-status discipline for domain rejections), clear trace explanations (exact ms & trace IDs), and originality (multi-bay shared-kW depot race with real Postgres advisory locks).
+
+## Why Sentry & how it helped
+
+Flat logs and LLM replies could not catch this bug: both `baseline` and `v1-serial-control` returned HTTP `200 OK`, tool status `ok`, and confident `"booked"` prose while Neon hit `190 / 150 kW`. Sentry Agent Tracing closed that gap with concrete, measurable proof:
+
+| What Sentry feature we used | What it actually proved in VoltLock |
+| --- | --- |
+| **Unified trace waterfall** (`http.server` → `gen_ai.invoke_agent` → `gen_ai.chat` → `gen_ai.execute_tool` → `pg` `db`) | Showed `v1-serial-control` (`parallel_tool_calls: false`) emitted only one tool call per turn yet **still** raced across concurrent users (`2/2` overloads). In `v2-atomic-tx`, it exposed the exact lock wait: `e401d29b` (`EV-B`) acquired `pg_advisory_xact_lock` in **`240.59ms`** (`COMMIT`), while `86e43b12` (`EV-A`) waited **`528.62ms`**, re-read `140 kW`, and ran `ROLLBACK`. |
+| **Concurrent burst parent trace** (`POST /api/burst`, `38d29c1841634c9abe54127850214287`) | Captured both simultaneous `VoltLockDispatchAgent` runs (`3.5s` & `4.2s`) inside one `8.25s`, `64`-span trace (`3,217 + 3,337 = 6,554` tokens). |
+| **Manual span status & `voltlock.*` tags** (`code: 1` on domain refusal) | Kept Sentry's `Tool Errors` panel truthful (`0%` false failure rate across `17` `reserve_charger` calls) instead of penalizing safe capacity rejections. |
+| **Structured `gen_ai.input.messages` / `gen_ai.output.messages`** | Records full prompt/reply context directly on `gen_ai.invoke_agent` per official Sentry Node.js manual-instrumentation docs, alongside `voltlock.llm_calls`, `voltlock.tool_calls`, and `voltlock.rejected_count`. |
+| **AI Agents Dashboard & `Explore → Agents`** | Measured the real cost of safety (`+1.73s` avg latency, `+94` avg tokens / `+2.5%`) and caught the pricing-lookup mismatch (`$0.45 / $3.20` Sentry est. vs. `$0.80 / $4.00` Groq published). |
+| **Conversations (`withIsolationScope` + `setConversationId`)** | Replayed multi-turn chat `conv_multiturn_46bf3d` (`7.2K` tokens, `0` errors) without cross-request bleed under `Promise.all`. |
+| **Issues (`Sentry.captureException`)** | Automatically surfaced our unpaced Groq Free-tier `429` (`VOLTLOCK-AGENT-1`), which directly drove adding configurable inter-burst pacing (`paceMs`). |
 
 ## Production references
 
@@ -284,6 +303,7 @@ All external links below returned HTTP `200`:
 | `GET` | `/api/state` | Bays, reservations, invariant report, recent runs |
 | `GET` | `/api/events` | Real-time SSE stream pushing `state` updates to open `/app` tabs |
 | `POST` | `/api/seed` | Resets Bay 1 to `BUS-41` (`90 kW`, `[10:00, 11:00)`) |
+| `POST` | `/api/seed-day` | Loads valid full-day schedule (11 sessions, `08:00–14:00`, `<= 150 kW`, keeping `[10:00, 11:00)` at `90 kW`) |
 | `POST` | `/api/dispatch` | Single or follow-up turn (`mode`, `prompt`, optional `conversationId`) |
 | `POST` | `/api/burst` | Fires 2 concurrent HTTP/agent requests (`EV-A` Bay 2 + `EV-B` Bay 3) |
 | `GET` | `/favicon.ico` | Returns `204 No Content` |
@@ -315,15 +335,16 @@ src/
     types.ts                 Domain types
     invariants.ts            Sweep-line load timeline and invariant checker
   db/
-    schema.sql               Minimal Postgres schema (depots, bays, reservations)
-    store.ts                 Unlocked (baseline/v1) and advisory-locked (v2) writes
+    schema.sql               Minimal Postgres schema (depots, bays, reservations, experiment_runs)
+    store.ts                 Unlocked (baseline/v1) and advisory-locked (v2) writes + run persistence
 scripts/
   smoke.ts                   Step 1 real trace script (npm run smoke)
   db-check.ts                10-trial real Neon Postgres concurrency script (npm run db:check)
+  seed-history.ts            Seeds valid 11-row full-day schedule + real measured runs into Neon (npm run seed:history)
   experiment.ts              Multi-mode LLM + Neon + Sentry burst runner (npm run experiment)
 tests/
   voltlock.test.ts           Offline invariant tests (5 tests)
-  store-and-agent.test.ts    Offline store locking & Sentry span-status tests (4 tests)
+  store-and-agent.test.ts    Offline store locking, schedule invariant, and Sentry span-status tests (5 tests)
 public/
   landing.html / landing.css Landing page (Host Grotesk + JetBrains Mono)
   index.html / styles.css / app.js  Live console (/app — no logo, no favicon)

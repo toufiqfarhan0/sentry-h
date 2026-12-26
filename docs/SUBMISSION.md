@@ -26,9 +26,12 @@ Public repository: https://github.com/toufiqfarhan0/sentry-h (MIT License — `s
 ## How I Traced My Agent with Sentry
 - SDK: `@sentry/node` `11.29.0` initialized before app imports (`node --import ./dist/instrument.js dist/server.js`).
 - `groqIntegration` is enabled by default in v11 and auto-records `gen_ai.chat` spans (prompts, completions, tokens, estimated cost) for `qwen/qwen3.8-27b`; `pg` auto-records nested `db` query spans inside each tool call.
-- Manual `gen_ai.invoke_agent` and `gen_ai.execute_tool` spans set `gen_ai.operation.name`, `gen_ai.tool.name`, `gen_ai.tool.type`, `gen_ai.tool.call.id`, `gen_ai.tool.call.arguments`, and `gen_ai.tool.call.result`.
+- Manual `gen_ai.invoke_agent` and `gen_ai.execute_tool` spans set `gen_ai.operation.name`, `gen_ai.request.model`, `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.name`, `gen_ai.tool.type`, `gen_ai.tool.call.id`, `gen_ai.tool.call.arguments`, and `gen_ai.tool.call.result` (following Sentry's official Node.js manual-instrumentation guide), plus `voltlock.*` rollup attributes (`llm_calls`, `tool_calls`, `rejected_count`, `latency_ms`) without duplicating `gen_ai.usage.*` token counts.
 - Every run runs inside `Sentry.withIsolationScope` with `Sentry.setConversationId(...)` so `Explore → Agents → Conversations` replays each chat cleanly without cross-request bleed.
 - **Important telemetry design:** Correct booking rejections in `v2-atomic-tx` keep span status `ok` (`code: 1`) and attach `voltlock.outcome`, `voltlock.rejection_reason`, and `voltlock.peak_kw`, so Sentry's `Tool Errors` panel reflects real crashes rather than penalizing working safety checks.
+
+### Why Sentry mattered here
+Flat logs and model replies lied by omission: both `baseline` and `v1-serial-control` returned `200 OK` and `"booked"` prose while Neon hit `190 / 150 kW`. Sentry was the one layer connecting Express (`http.server`), Groq (`gen_ai.chat`), tool calls (`gen_ai.execute_tool`), and Neon Postgres (`pg` `db` spans) in one waterfall — proving `parallel_tool_calls: false` failed under concurrent users, revealing the exact **`240.59ms` vs. `528.62ms`** `pg_advisory_xact_lock` contention, quantifying the **`+1.73s / +94 token`** safety cost, catching the **`$0.45/$3.20` vs. `$0.80/$4.00`** pricing estimate discrepancy, and flagging our initial unpaced Groq `429` as issue **`VOLTLOCK-AGENT-1`**.
 
 ## What the Traces Showed
 
