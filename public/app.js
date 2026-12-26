@@ -168,6 +168,10 @@ function renderBays(state) {
   }
 }
 
+function renderSafeReply(value) {
+  return escapeHtml(value).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+}
+
 function renderRuns(state) {
   const runs = state.recentRuns || [];
   if (el.exportRunsBtn) el.exportRunsBtn.disabled = runs.length === 0;
@@ -181,8 +185,8 @@ function renderRuns(state) {
     .map((r) => {
       const checkCls = r.invariantOk ? "ok-text" : "fault-text";
       const checkLabel = r.invariantOk ? "OK" : "OVERLOAD";
-      const traceButtons = r.traceIds
-        .filter(Boolean)
+      const uniqueTraceIds = [...new Set(r.traceIds.filter(Boolean))];
+      const traceButtons = uniqueTraceIds
         .map(
           (id) =>
             `<button type="button" class="copy-trace-btn mono" data-trace-id="${escapeHtml(id)}" title="Copy full Sentry trace ID">${escapeHtml(id.slice(0, 10))}</button>`
@@ -228,7 +232,7 @@ function renderRuns(state) {
           (text, idx) =>
             `<div class="reply-entry ${r.invariantOk ? "safe" : "fault"}">
               <div class="reply-meta mono">${escapeHtml(r.mode)} · ${escapeHtml(r.kind)} · DB peak ${r.peakKwAfter}/${r.limitKw} kW${r.conversationIds[idx] ? ` · ${escapeHtml(r.conversationIds[idx])}` : ""}</div>
-              <p class="reply-text">${escapeHtml(text)}</p>
+              <p class="reply-text">${renderSafeReply(text)}</p>
             </div>`
         )
         .join("")
