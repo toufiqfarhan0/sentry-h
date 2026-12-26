@@ -256,7 +256,6 @@ All external links below returned HTTP `200`:
 - [Neon Docs: PgBouncer Connection Pooling](https://neon.com/docs/connect/connection-pooling) — why transaction pooling requires transaction-scoped primitives instead of session-level locks.
 - [Sentry Docs: Agent Tracing Overview](https://docs.sentry.io/concepts/key-terms/agent-tracing/) — how agent runs, LLM calls, tool spans, and token usage connect in one waterfall.
 - [Sentry Docs: Agent Tracing for Node.js](https://docs.sentry.io/platforms/javascript/guides/node/agent-tracing/) — `@sentry/node` instrumentation, `gen_ai` attributes, and multi-turn `Conversations`.
-- [DEV: Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02) — official challenge prompt, judging criteria, and rules.
 
 ## Honesty: limitations and caveats
 
