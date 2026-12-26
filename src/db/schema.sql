@@ -30,6 +30,30 @@ CREATE TABLE IF NOT EXISTS reservations (
 CREATE INDEX IF NOT EXISTS idx_reservations_depot_window
   ON reservations (depot_id, start_min, end_min);
 
+CREATE TABLE IF NOT EXISTS experiment_runs (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  scenario_id TEXT NOT NULL,
+  conversation_ids TEXT[] NOT NULL DEFAULT '{}',
+  trace_ids TEXT[] NOT NULL DEFAULT '{}',
+  peak_kw_after INTEGER NOT NULL,
+  limit_kw INTEGER NOT NULL,
+  invariant_ok BOOLEAN NOT NULL,
+  violations TEXT[] NOT NULL DEFAULT '{}',
+  llm_calls INTEGER NOT NULL,
+  tool_calls INTEGER NOT NULL,
+  rejected_count INTEGER NOT NULL,
+  input_tokens INTEGER NOT NULL,
+  output_tokens INTEGER NOT NULL,
+  latency_ms INTEGER NOT NULL,
+  replies TEXT[] NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_experiment_runs_created_at
+  ON experiment_runs (created_at DESC);
+
 INSERT INTO depots (depot_id, name, cap_kw)
 VALUES (1, 'Northside DC Fast Depot', 150)
 ON CONFLICT (depot_id) DO NOTHING;

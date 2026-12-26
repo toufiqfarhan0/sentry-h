@@ -29,6 +29,45 @@ export interface ReserveParams {
   readonly kw: number;
 }
 
+export interface PersistedRun {
+  readonly id: string;
+  readonly kind: "single" | "concurrent-burst" | "multi-turn";
+  readonly mode: VoltLockMode;
+  readonly scenarioId: string;
+  readonly conversationIds: readonly string[];
+  readonly traceIds: readonly (string | null)[];
+  readonly peakKwAfter: number;
+  readonly limitKw: number;
+  readonly invariantOk: boolean;
+  readonly violations: readonly string[];
+  readonly llmCalls: number;
+  readonly toolCalls: number;
+  readonly rejectedCount: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly latencyMs: number;
+  readonly replies: readonly string[];
+  readonly createdAt: string;
+}
+
+/**
+ * Valid full-day depot schedule (08:00-14:00, all <= 150 kW).
+ * Window [10:00, 11:00) holds ONLY BUS-41 (90 kW) so the concurrent EV-A + EV-B race still fires.
+ */
+export const FULL_DAY_SCHEDULE: readonly ReserveParams[] = [
+  { bay_id: 1, vehicle_id: "BUS-12", start_min: 480, end_min: 570, kw: 80 },
+  { bay_id: 2, vehicle_id: "VAN-04", start_min: 480, end_min: 570, kw: 60 },
+  { bay_id: 3, vehicle_id: "CAR-21", start_min: 570, end_min: 600, kw: 45 },
+  { bay_id: 4, vehicle_id: "CAB-07", start_min: 570, end_min: 600, kw: 45 },
+  { bay_id: 1, vehicle_id: "BUS-41", start_min: 600, end_min: 660, kw: 90 },
+  { bay_id: 2, vehicle_id: "VAN-09", start_min: 660, end_min: 720, kw: 60 },
+  { bay_id: 3, vehicle_id: "CAR-33", start_min: 660, end_min: 720, kw: 45 },
+  { bay_id: 4, vehicle_id: "CAB-11", start_min: 660, end_min: 720, kw: 40 },
+  { bay_id: 1, vehicle_id: "BUS-18", start_min: 720, end_min: 810, kw: 95 },
+  { bay_id: 3, vehicle_id: "CAR-52", start_min: 720, end_min: 810, kw: 50 },
+  { bay_id: 4, vehicle_id: "SHUTTLE-2", start_min: 810, end_min: 840, kw: 50 },
+];
+
 export class DepotStore {
   private readonly pool: pg.Pool;
 
@@ -116,6 +155,105 @@ export class DepotStore {
     } finally {
       client.release(releaseErr);
     }
+  }
+
+  async seedFullDay(): Promise<void> {
+    const client = await this.pool.connect();
+    let releaseErr: Error | undefined;
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('lock_timeout', $1, true)", [`${LOCK_TIMEOUT_MS}ms`]);
+      await client.query("SELECT set_config('statement_timeout', $1, true)", [`${STATEMENT_TIMEOUT_MS}ms`]);
+      await client.query("SELECT pg_advisory_xact_lock($1::bigint)", [DEPOT_ID]);
+      await client.query("DELETE FROM reservations WHERE depot_id = $1::bigint", [DEPOT_ID]);
+      for (const item of FULL_DAY_SCHEDULE) {
+        await client.query(
+          `INSERT INTO reservations (depot_id, bay_id, vehicle_id, start_min, end_min, kw)
+           VALUES ($1::bigint, $2, $3, $4, $5, $6)`,
+          [DEPOT_ID, item.bay_id, item.vehicle_id, item.start_min, item.end_min, item.kw]
+        );
+      }
+      await client.query("COMMIT");
+    } catch (err) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rbErr) {
+        releaseErr = rbErr instanceof Error ? rbErr : new Error(String(rbErr));
+      }
+      throw err;
+    } finally {
+      client.release(releaseErr);
+    }
+  }
+
+  async saveRun(run: PersistedRun): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO experiment_runs (
+        id, kind, mode, scenario_id, conversation_ids, trace_ids,
+        peak_kw_after, limit_kw, invariant_ok, violations,
+        llm_calls, tool_calls, rejected_count, input_tokens, output_tokens,
+        latency_ms, replies, created_at
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6,
+        $7, $8, $9, $10,
+        $11, $12, $13, $14, $15,
+        $16, $17, $18
+      )
+      ON CONFLICT (id) DO NOTHING`,
+      [
+        run.id,
+        run.kind,
+        run.mode,
+        run.scenarioId,
+        run.conversationIds,
+        run.traceIds.filter((t): t is string => Boolean(t)),
+        run.peakKwAfter,
+        run.limitKw,
+        run.invariantOk,
+        run.violations,
+        run.llmCalls,
+        run.toolCalls,
+        run.rejectedCount,
+        run.inputTokens,
+        run.outputTokens,
+        run.latencyMs,
+        run.replies,
+        run.createdAt,
+      ]
+    );
+  }
+
+  async listRuns(limit = 40): Promise<readonly PersistedRun[]> {
+    const res = await this.pool.query(
+      `SELECT id, kind, mode, scenario_id, conversation_ids, trace_ids,
+              peak_kw_after, limit_kw, invariant_ok, violations,
+              llm_calls, tool_calls, rejected_count, input_tokens, output_tokens,
+              latency_ms, replies, created_at
+       FROM experiment_runs
+       ORDER BY created_at DESC
+       LIMIT $1`,
+      [limit]
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      kind: String(r.kind) as PersistedRun["kind"],
+      mode: String(r.mode) as VoltLockMode,
+      scenarioId: String(r.scenario_id),
+      conversationIds: Array.isArray(r.conversation_ids) ? r.conversation_ids.map(String) : [],
+      traceIds: Array.isArray(r.trace_ids) ? r.trace_ids.map(String) : [],
+      peakKwAfter: Number(r.peak_kw_after),
+      limitKw: Number(r.limit_kw),
+      invariantOk: Boolean(r.invariant_ok),
+      violations: Array.isArray(r.violations) ? r.violations.map(String) : [],
+      llmCalls: Number(r.llm_calls),
+      toolCalls: Number(r.tool_calls),
+      rejectedCount: Number(r.rejected_count),
+      inputTokens: Number(r.input_tokens),
+      outputTokens: Number(r.output_tokens),
+      latencyMs: Number(r.latency_ms),
+      replies: Array.isArray(r.replies) ? r.replies.map(String) : [],
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+    }));
   }
 
   async checkDepotLoad(startMin: number, endMin: number): Promise<{
