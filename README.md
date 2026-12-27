@@ -4,9 +4,10 @@ A 150 kW EV fast-charging depot can hold 300 kW of hardware across four bays —
 
 **VoltLock** is a controlled, reproducible experiment built for the [Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02) to trace what happens when an AI dispatcher (`VoltLockDispatchAgent`, TypeScript + `groq-sdk` + `qwen/qwen3.8-27b` + `@sentry/node` `11.29.0` + Neon PostgreSQL) books concurrent 50 kW sessions against a pre-seeded 90 kW bus.
 
-- **Landing page:** `http://127.0.0.1:4040/`
-- **Live console:** `http://127.0.0.1:4040/app`
-- **BlockFrame pitch deck (9 slides):** `http://127.0.0.1:4040/pitch`
+- **Live deployment:** https://voltlock-sentry.vercel.app
+  - Landing page: `https://voltlock-sentry.vercel.app/`
+  - Live console: `https://voltlock-sentry.vercel.app/app`
+  - BlockFrame pitch deck (9 slides): `https://voltlock-sentry.vercel.app/pitch`
 
 ## Table of contents
 
@@ -64,6 +65,7 @@ Frontend surfaces (`graphite-safety-orange` palette, `#18191b` background, no br
 | | |
 | --- | --- |
 | **Challenge page** | https://dev.to/challenges/sentry-2026-12-02 |
+| **Live app (Vercel)** | https://voltlock-sentry.vercel.app |
 | **GitHub repository** | https://github.com/toufiqfarhan0/sentry-h |
 | **Required tag** | `#sentrychallenge` (`devchallenge, sentrychallenge`) |
 | **Sentry project** | `toufiqfarhanorg/voltlock-agent` (Node.js) |

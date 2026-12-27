@@ -12,11 +12,11 @@ VoltLock is a minimal TypeScript / Node.js 22 EV fast-charging depot dispatcher 
 This addresses a real production class of failure: shared-capacity EV depots (modeled in [OCPP 2.0.1 Smart Charging](https://openchargealliance.org/protocols/open-charge-point-protocol/)) combined with AI-agent TOCTOU check-then-act races over [Neon transaction-pooled Postgres](https://neon.com/docs/connect/connection-pooling), fixed with [PostgreSQL transaction-scoped advisory locks](https://www.postgresql.org/docs/current/explicit-locking.html). It is a **controlled experiment**: `baseline` is deliberately unsafe (unlocked autocommit read-modify-write) so we can compare it directly against `v1-serial-control` (`parallel_tool_calls: false`) and `v2-atomic-tx` (`pg_advisory_xact_lock(1::bigint)` + parameterized `set_config` timeouts).
 
 ## Demo
-<!-- PENDING: embed final narrated walkthrough video URL (recorded from /, /pitch, /app, and live Sentry UI using docs/DEMO.md) -->
-Local routes when running `npm start`:
-- Landing page: `http://127.0.0.1:4040/`
-- Live console: `http://127.0.0.1:4040/app`
-- BlockFrame pitch deck (9 slides): `http://127.0.0.1:4040/pitch`
+<!-- PENDING: embed final narrated walkthrough video URL (audio ready at 6:22 in docs/DEMO.md) -->
+- **Live production app:** https://voltlock-sentry.vercel.app (zero login required for judges)
+  - Landing page: https://voltlock-sentry.vercel.app/
+  - Live console: https://voltlock-sentry.vercel.app/app
+  - 9-slide BlockFrame pitch deck: https://voltlock-sentry.vercel.app/pitch
 
 *(Note: Sentry's free Developer plan includes 1 user, so annotated Sentry screenshots are embedded below and all runs are reproducible locally via `.env.example`.)*
 
