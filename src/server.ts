@@ -20,15 +20,22 @@ app.use((_req, res, next) => {
 });
 app.use((req, res, next) => {
   const host = (req.headers.host ?? "").toLowerCase();
+  const isVercel = Boolean(process.env.VERCEL);
   const allowedHosts = new Set([`127.0.0.1:${cfg.PORT}`, `localhost:${cfg.PORT}`]);
-  if (host && !allowedHosts.has(host)) {
+  if (process.env.VERCEL_URL) allowedHosts.add(process.env.VERCEL_URL.toLowerCase());
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    allowedHosts.add(process.env.VERCEL_PROJECT_PRODUCTION_URL.toLowerCase());
+  }
+  const hostAllowed =
+    !host || allowedHosts.has(host) || (isVercel && (host.endsWith(".vercel.app") || host === process.env.VERCEL_URL?.toLowerCase()));
+  if (!hostAllowed) {
     res.status(403).json({ error: "Forbidden host" });
     return;
   }
   if (req.method === "POST" && req.headers.origin) {
     try {
       const originHost = new URL(req.headers.origin).host.toLowerCase();
-      if (!allowedHosts.has(originHost)) {
+      if (originHost !== host && !allowedHosts.has(originHost)) {
         res.status(403).json({ error: "Forbidden origin" });
         return;
       }
@@ -60,14 +67,34 @@ app.use(express.static(publicDir, { index: false }));
 
 const hasDb = cfg.DATABASE_URL.trim().length > 0;
 const store = hasDb ? new DepotStore(cfg.DATABASE_URL, 4) : undefined;
+const recentRuns: PersistedRun[] = [];
+const conversationHistories = new Map<string, ChatCompletionMessageParam[]>();
+const sseClients = new Set<express.Response>();
 
-if (store) {
-  await store.init();
-  await store.warmup(2);
-  const existing = await store.listReservations();
-  if (existing.length === 0) {
-    await store.seedRace90();
+let readyPromise: Promise<void> | null = null;
+function ensureReady(): Promise<void> {
+  if (!store) return Promise.resolve();
+  if (!readyPromise) {
+    readyPromise = (async () => {
+      await store.init();
+      await store.warmup(2);
+      const existing = await store.listReservations();
+      if (existing.length === 0) {
+        await store.seedRace90();
+      }
+      const persisted = await store.listRuns(40);
+      recentRuns.length = 0;
+      recentRuns.push(...persisted);
+    })().catch((err) => {
+      readyPromise = null;
+      throw err;
+    });
   }
+  return readyPromise;
+}
+
+if (!process.env.VERCEL) {
+  await ensureReady();
 }
 
 const DEFAULT_BAYS = [
@@ -101,14 +128,6 @@ interface RunSummary {
 const MAX_CONVERSATIONS = 50;
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_SSE_CLIENTS = 20;
-const recentRuns: PersistedRun[] = [];
-const conversationHistories = new Map<string, ChatCompletionMessageParam[]>();
-const sseClients = new Set<express.Response>();
-
-if (store) {
-  const persisted = await store.listRuns(40);
-  recentRuns.push(...persisted);
-}
 
 function broadcastState(state: Awaited<ReturnType<typeof getState>>): void {
   if (sseClients.size === 0) return;
@@ -143,8 +162,14 @@ async function pushRun(summary: PersistedRun): Promise<void> {
 }
 
 async function getState() {
+  await ensureReady();
   const bays = store ? await store.getBays() : DEFAULT_BAYS;
   const reservations = store ? await store.listReservations() : [];
+  if (store && process.env.VERCEL) {
+    const latestRuns = await store.listRuns(40);
+    recentRuns.length = 0;
+    recentRuns.push(...latestRuns);
+  }
   const report = checkAllInvariants(reservations, bays, DEPOT_CAP_KW);
   return {
     dbConnected: Boolean(store),
@@ -191,9 +216,25 @@ app.get("/api/events", async (req, res) => {
 
   try {
     const initial = await getState();
-    res.write(`event: state\ndata: ${JSON.stringify(initial)}\n\n`);
+    res.write(`retry: 3000\nevent: state\ndata: ${JSON.stringify(initial)}\n\n`);
   } catch (err) {
     Sentry.captureException(err);
+  }
+
+  if (process.env.VERCEL) {
+    const closeTimer = setTimeout(() => {
+      sseClients.delete(res);
+      try {
+        res.end();
+      } catch {
+        // ignore closed socket
+      }
+    }, 15_000);
+    req.on("close", () => {
+      clearTimeout(closeTimer);
+      sseClients.delete(res);
+    });
+    return;
   }
 
   const heartbeat = setInterval(() => {
@@ -308,10 +349,12 @@ app.post("/api/dispatch", async (req, res) => {
     };
     await pushRun(summary);
     broadcastState(state);
+    if (process.env.VERCEL) await Sentry.flush(2000);
 
     res.json({ run: summary, state });
   } catch (err) {
     Sentry.captureException(err);
+    if (process.env.VERCEL) await Sentry.flush(2000);
     res.status(500).json({ error: err instanceof Error ? err.message : "Dispatch failed" });
   }
 });
@@ -392,10 +435,12 @@ app.post("/api/burst", async (req, res) => {
     };
     await pushRun(summary);
     broadcastState(state);
+    if (process.env.VERCEL) await Sentry.flush(2000);
 
     res.json({ run: summary, state });
   } catch (err) {
     Sentry.captureException(err);
+    if (process.env.VERCEL) await Sentry.flush(2000);
     res.status(500).json({ error: err instanceof Error ? err.message : "Concurrent burst failed" });
   }
 });
@@ -415,29 +460,33 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
   res.status(status >= 400 && status < 600 ? status : 500).json({ error: status === 413 ? "Request body too large" : status === 400 ? "Malformed JSON body" : "Internal server error" });
 });
 
-const server = app.listen(cfg.PORT, "127.0.0.1", () => {
-  console.log(
-    `VoltLock listening on http://127.0.0.1:${cfg.PORT} | db=${store ? "postgres" : "not-configured"} | model=${cfg.GROQ_MODEL}`
-  );
-});
+if (!process.env.VERCEL) {
+  const server = app.listen(cfg.PORT, "127.0.0.1", () => {
+    console.log(
+      `VoltLock listening on http://127.0.0.1:${cfg.PORT} | db=${store ? "postgres" : "not-configured"} | model=${cfg.GROQ_MODEL}`
+    );
+  });
 
-let shuttingDown = false;
-async function shutdown(): Promise<void> {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  for (const client of sseClients) {
-    try {
-      client.end();
-    } catch {
-      // ignore closed socket
+  let shuttingDown = false;
+  async function shutdown(): Promise<void> {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    for (const client of sseClients) {
+      try {
+        client.end();
+      } catch {
+        // ignore closed socket
+      }
     }
+    sseClients.clear();
+    await new Promise<void>((res) => server.close(() => res()));
+    if (store) await store.close();
+    await Sentry.flush(5000);
+    process.exit(0);
   }
-  sseClients.clear();
-  await new Promise<void>((res) => server.close(() => res()));
-  if (store) await store.close();
-  await Sentry.flush(5000);
-  process.exit(0);
+
+  process.on("SIGINT", () => void shutdown());
+  process.on("SIGTERM", () => void shutdown());
 }
 
-process.on("SIGINT", () => void shutdown());
-process.on("SIGTERM", () => void shutdown());
+export default app;
