@@ -322,11 +322,17 @@ Span attributes verified directly on `86e43b12`: `status: ok`, `voltlock.mode: v
    - **1-user Sentry Developer plan:** Judges view the embedded screenshots and verbatim span trees above rather than logging into my Sentry org.
    - **Preview model:** `qwen/qwen3.8-27b` is a Preview model on Groq; re-check availability when reproducing later.
 
-### Production references
-- [Open Charge Alliance: OCPP 2.0.1 Smart Charging](https://openchargealliance.org/protocols/open-charge-point-protocol/)
-- [PostgreSQL Official Docs: Explicit & Advisory Locking](https://www.postgresql.org/docs/current/explicit-locking.html)
-- [Neon Docs: PgBouncer Connection Pooling](https://neon.com/docs/connect/connection-pooling)
-- [Sentry Docs: Agent Tracing Overview](https://docs.sentry.io/concepts/key-terms/agent-tracing/)
-- [Sentry Docs: Agent Tracing for Node.js](https://docs.sentry.io/platforms/javascript/guides/node/agent-tracing/)
+### Production & real-world references
+- [Open Charge Alliance: OCPP 2.0.1 Smart Charging](https://openchargealliance.org/protocols/open-charge-point-protocol/) — shared depot power limits and composite charging schedules across commercial EV sites.
+- [MITRE CWE-367: Time-of-check Time-of-use (TOCTOU) Race Condition](https://cwe.mitre.org/data/definitions/367.html) — the underlying check-then-act race amplified when an LLM sits between read and write tools.
+- [PostgreSQL Official Docs: Explicit & Advisory Locking](https://www.postgresql.org/docs/current/explicit-locking.html) — transaction-scoped advisory locks (`pg_advisory_xact_lock`) released automatically on `COMMIT` / `ROLLBACK`.
+- [PostgreSQL Official Docs: Transaction Isolation](https://www.postgresql.org/docs/current/transaction-iso.html) — why default `READ COMMITTED` permits concurrent read-modify-write anomalies without locking.
+- [Neon Docs: PgBouncer Connection Pooling](https://neon.com/docs/connect/connection-pooling) — why transaction pooling reassigns backend connections and requires transaction-scoped locks.
+- [OpenTelemetry: Semantic Conventions for Generative AI](https://opentelemetry.io/docs/specs/semconv/gen-ai/) — the `gen_ai.*` span attribute standard used across Sentry Agent Tracing.
+- [Sentry Docs: Agent Tracing Overview](https://docs.sentry.io/concepts/key-terms/agent-tracing/) — connecting agent runs, LLM calls, tool spans, and token usage.
+- [Sentry Docs: Getting Started with Agent Tracing](https://docs.sentry.io/product/agents/getting-started/) — configuring AI Agents Dashboards, AI Spans, and Conversations.
+- [Sentry Docs: Agent Tracing for Node.js](https://docs.sentry.io/platforms/javascript/guides/node/agent-tracing/) — `@sentry/node` v11 auto-instrumentation for `groq-sdk`, `pg`, and Express.
+- [Sentry Docs: Node.js Manual Instrumentation](https://docs.sentry.io/platforms/javascript/guides/node/agent-tracing/manual-instrumentation/) — `gen_ai.invoke_agent`, `gen_ai.input.messages`, `gen_ai.output.messages`, and `gen_ai.execute_tool`.
+- [Groq Docs: Rate Limits](https://console.groq.com/docs/rate-limits) — RPM/RPD/TPM limits explaining the real `VOLTLOCK-AGENT-1` HTTP `429` error and `62s` inter-burst pacing.
 
 *Don't trust green logs — trace the race.*
