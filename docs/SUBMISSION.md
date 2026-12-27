@@ -26,8 +26,8 @@ Now put an AI agent (`VoltLockDispatchAgent`) in front of that depot with two to
 
 ### Who this is for
 - Developers instrumenting Node.js / TypeScript AI agents with `@sentry/node` v11 and open-weight models.
-- Engineers who want to see how **Time-of-Check to Time-of-Use (TOCTOU)** race conditions look across `http.server`, `gen_ai.invoke_agent`, `gen_ai.chat`, `gen_ai.execute_tool`, and PostgreSQL `db` spans in a single waterfall.
-- Teams deploying pooled Postgres (Neon / PgBouncer) behind concurrent tool-calling agents.
+- Engineers who want to see how **[Time-of-Check to Time-of-Use (TOCTOU / CWE-367)](https://cwe.mitre.org/data/definitions/367.html)** race conditions look across `http.server`, `gen_ai.invoke_agent`, `gen_ai.chat`, `gen_ai.execute_tool`, and PostgreSQL `db` spans in a single waterfall.
+- Teams deploying pooled Postgres (Neon / [PgBouncer](https://www.pgbouncer.org/features.html)) behind concurrent tool-calling agents.
 
 ### Honest disclosure up front
 **VoltLock is a controlled experiment.** The `baseline` mode is **deliberately unlocked** (separate autocommit `SELECT` → check → `INSERT` queries over real Neon Postgres TLS socket I/O) so the race reproduces reliably and can be measured side by side against:
@@ -72,8 +72,6 @@ No login is required on VoltLock:
 3. Click **`Load full day`** or **`Reset 90 kW seed`** to test instant SSE updates across two open tabs.
 4. Click **`Run 2-user burst`** (note: Groq's Free tier allows `10 RPM / 100 RPD`, so leave a minute between repeated bursts) to fire two real concurrent `50 kW` bookings against Neon Postgres and watch the SVG load envelope spike to `190 / 150 kW` in `Unsafe`/`Serial` or hold safely at `140 / 150 kW` in `Locked`.
 5. Click any Trace ID chip in `Session runs` to copy the full 32-char Sentry trace ID, or click **`Export JSON`** to download the run records.
-
-*(Note on Sentry UI access: Sentry's free Developer plan includes **1 user**, so judges cannot log into my Sentry org directly. Full high-resolution Sentry screenshots, verbatim span trees, and exact trace IDs are embedded below, and anyone can reproduce the traces locally in 2 minutes using `.env.example`.)*
 
 ---
 
@@ -328,6 +326,7 @@ Span attributes verified directly on `86e43b12`: `status: ok`, `voltlock.mode: v
 - [PostgreSQL Official Docs: Explicit & Advisory Locking](https://www.postgresql.org/docs/current/explicit-locking.html) — transaction-scoped advisory locks (`pg_advisory_xact_lock`) released automatically on `COMMIT` / `ROLLBACK`.
 - [PostgreSQL Official Docs: Transaction Isolation](https://www.postgresql.org/docs/current/transaction-iso.html) — why default `READ COMMITTED` permits concurrent read-modify-write anomalies without locking.
 - [Neon Docs: PgBouncer Connection Pooling](https://neon.com/docs/connect/connection-pooling) — why transaction pooling reassigns backend connections and requires transaction-scoped locks.
+- [PgBouncer Official Docs: Feature Compatibility Matrix](https://www.pgbouncer.org/features.html) — why transaction pooling cannot safely hold session-level advisory locks.
 - [OpenTelemetry: Semantic Conventions for Generative AI](https://opentelemetry.io/docs/specs/semconv/gen-ai/) — the `gen_ai.*` span attribute standard used across Sentry Agent Tracing.
 - [Sentry Docs: Agent Tracing Overview](https://docs.sentry.io/concepts/key-terms/agent-tracing/) — connecting agent runs, LLM calls, tool spans, and token usage.
 - [Sentry Docs: Getting Started with Agent Tracing](https://docs.sentry.io/product/agents/getting-started/) — configuring AI Agents Dashboards, AI Spans, and Conversations.
