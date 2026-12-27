@@ -48,11 +48,22 @@ There are **zero fake `sleep()` calls**, **zero mock traces**, and **zero cherry
 
 {% youtube 4KSw8_GAnKU %}
 
-- **Demo video (YouTube, `6:22`):** https://youtu.be/4KSw8_GAnKU *(narrated walkthrough covering `/`, `/pitch`, `/app`, live Neon data, and all 6 live Sentry views)*
+All live tests were run end-to-end against Neon Postgres, Groq `qwen/qwen3.8-27b`, and Sentry Agent Tracing — watch the full demo video here: **https://youtu.be/4KSw8_GAnKU**
+
 - **Live production app (Vercel — zero login required):** https://voltlock-sentry.vercel.app
   - Landing page: https://voltlock-sentry.vercel.app/
   - Live console: https://voltlock-sentry.vercel.app/app
   - 9-slide BlockFrame pitch deck: https://voltlock-sentry.vercel.app/pitch
+
+### Direct Sentry proof links (`toufiqfarhanorg/voltlock-agent`)
+- **Winner trace (`EV-B`, Bay 3, `240.59ms` lock → `COMMIT`, `3.28s`, `16` spans):** https://toufiqfarhanorg.sentry.io/explore/traces/trace/e401d29b4969481a887c7ab6dc34a29e/
+- **Loser trace (`EV-A`, Bay 2, `528.62ms` lock wait → `ROLLBACK`, `status: ok`, `3.52s`, `15` spans):** https://toufiqfarhanorg.sentry.io/explore/traces/trace/86e43b1272de4ac0a3e55af35b213c1c/
+- **Live concurrent burst (`POST /api/burst`, `8.25s`, `64` spans, 2 overlapping agents):** https://toufiqfarhanorg.sentry.io/explore/traces/trace/38d29c1841634c9abe54127850214287/
+- **AI Agents Overview Dashboard (`dashboard/11229733`):** https://toufiqfarhanorg.sentry.io/dashboard/11229733/
+- **Explore → Agents (`Conversations` tab with `conv_multiturn_46bf3d`):** https://toufiqfarhanorg.sentry.io/explore/agents/
+- **Issues (`VOLTLOCK-AGENT-1`, historical Groq `429`):** https://toufiqfarhanorg.sentry.io/issues/7920537318/?project=4512670023155712
+
+*(Sentry's free Developer plan is 1-user, so screenshots and verbatim span trees for every link above are embedded in **Traces and Screenshots** below.)*
 
 ### How judges can test it
 No login is required on VoltLock:
