@@ -65,6 +65,7 @@ Frontend surfaces (`graphite-safety-orange` palette, `#18191b` background, no br
 | | |
 | --- | --- |
 | **Challenge page** | https://dev.to/challenges/sentry-2026-12-02 |
+| **Demo video (YouTube)** | https://youtu.be/4KSw8_GAnKU |
 | **Live app (Vercel)** | https://voltlock-sentry.vercel.app |
 | **GitHub repository** | https://github.com/toufiqfarhan0/sentry-h |
 | **Required tag** | `#sentrychallenge` (`devchallenge, sentrychallenge`) |

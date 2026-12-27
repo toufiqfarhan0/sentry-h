@@ -1,85 +1,321 @@
 ---
-title: "VoltLock: Tracing Concurrent 50 kW EV Charger Bookings with Sentry Agent Tracing"
+title: "VoltLock: Why Green Logs Missed a 190 kW EV Depot Race (And How Sentry Agent Tracing Exposed It)"
 published: false
+description: "Tracing concurrent 50 kW EV fast-charger bookings with @sentry/node v11, Groq qwen/qwen3.8-27b, and Neon Postgres — proving why parallel_tool_calls: false still fails and how pg_advisory_xact_lock shows up in the waterfall."
 tags: devchallenge, sentrychallenge
+cover_image: https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/voltlock-landing.png
 ---
 
 *This is a submission for the [Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02)*
 
 ## What I Built
-VoltLock is a minimal TypeScript / Node.js 22 EV fast-charging depot dispatcher managing a 150 kW site cap across four bays (Bay 1–2: 100 kW, Bay 3–4: 50 kW). It runs a single MIT-licensed agent loop (`VoltLockDispatchAgent`) on Groq's open-weight `qwen/qwen3.8-27b` model (`reasoning_effort: "none"`) with two tools (`check_depot_load`, `reserve_charger`), Neon PostgreSQL, and a real-time Server-Sent Events (`/api/events`) console with plain-English mode labels (`Unsafe` / `Serial` / `Locked`), copyable trace IDs, and JSON export.
 
-This addresses a real production class of failure: shared-capacity EV depots (modeled in [OCPP 2.0.1 Smart Charging](https://openchargealliance.org/protocols/open-charge-point-protocol/)) combined with AI-agent TOCTOU check-then-act races over [Neon transaction-pooled Postgres](https://neon.com/docs/connect/connection-pooling), fixed with [PostgreSQL transaction-scoped advisory locks](https://www.postgresql.org/docs/current/explicit-locking.html). It is a **controlled experiment**: `baseline` is deliberately unsafe (unlocked autocommit read-modify-write) so we can compare it directly against `v1-serial-control` (`parallel_tool_calls: false`) and `v2-atomic-tx` (`pg_advisory_xact_lock(1::bigint)` + parameterized `set_config` timeouts).
+**VoltLock** is an open-source, controlled concurrency experiment for an **EV fast-charging depot dispatcher** built with TypeScript, Node.js 22, Express 5, Neon PostgreSQL, Groq's open-weight **`qwen/qwen3.8-27b`** model, and **`@sentry/node` `11.29.0`**.
+
+Picture a commercial EV fast-charging depot with **four bays** behind **one 150 kW main breaker**:
+- **Bay 1:** up to 100 kW
+- **Bay 2:** up to 100 kW
+- **Bay 3:** up to 50 kW
+- **Bay 4:** up to 50 kW
+
+That is **300 kW of installed charger hardware behind a single 150 kW limit** — the exact real-world topology managed by [OCPP 2.0.1 Smart Charging](https://openchargealliance.org/protocols/open-charge-point-protocol/) (`ChargingStationMaxProfile` and `GetCompositeSchedule`). Two vehicles can charge at the same time as long as their **combined power stays at or below 150 kW** across every overlapping half-open window `[start_min, end_min)` and no two vehicles share the same bay. A single-column `UNIQUE` constraint cannot express that rule.
+
+Now put an AI agent (`VoltLockDispatchAgent`) in front of that depot with two tools:
+- `check_depot_load(start_min, end_min)` — reads peak kW load, remaining headroom, and active reservations.
+- `reserve_charger(bay_id, vehicle_id, start_min, end_min, kw)` — validates bay bounds and attempts to book a charger under one of three selectable execution modes.
+
+### Who this is for
+- Developers instrumenting Node.js / TypeScript AI agents with `@sentry/node` v11 and open-weight models.
+- Engineers who want to see how **Time-of-Check to Time-of-Use (TOCTOU)** race conditions look across `http.server`, `gen_ai.invoke_agent`, `gen_ai.chat`, `gen_ai.execute_tool`, and PostgreSQL `db` spans in a single waterfall.
+- Teams deploying pooled Postgres (Neon / PgBouncer) behind concurrent tool-calling agents.
+
+### Honest disclosure up front
+**VoltLock is a controlled experiment.** The `baseline` mode is **deliberately unlocked** (separate autocommit `SELECT` → check → `INSERT` queries over real Neon Postgres TLS socket I/O) so the race reproduces reliably and can be measured side by side against:
+1. **`baseline` (`Unsafe`):** unlocked autocommit read-modify-write control.
+2. **`v1-serial-control` (`Serial`):** sets `parallel_tool_calls: false` to test a common quick fix.
+3. **`v2-atomic-tx` (`Locked`):** checks out one `pg.PoolClient` and runs `BEGIN` → parameterized `set_config` timeouts → `pg_advisory_xact_lock(1::bigint)` → load check → `INSERT`/`COMMIT` or `ROLLBACK`.
+
+There are **zero fake `sleep()` calls**, **zero mock traces**, and **zero cherry-picked results**. Every executed trial is recorded verbatim in [`docs/experiment-results.json`](https://github.com/toufiqfarhan0/sentry-h/blob/main/docs/experiment-results.json) and persisted in Neon Postgres (`experiment_runs`).
+
+### Frontend & real-time console features
+- **`/`** — dark graphite landing page (`Host Grotesk` + `JetBrains Mono`) showing the real `v2-atomic-tx` advisory-lock waterfall, measured telemetry ledger, and verified production references.
+- **`/app`** — real-time console powered by Server-Sent Events (`GET /api/events`) so every open tab syncs live when any seed, dispatch, or burst runs. Includes plain-English mode labels (`Unsafe` / `Serial` / `Locked`) with a live dynamic hint, an SVG load envelope chart, a valid 11-row full-day schedule (`08:00–14:00`, peaking at `145 / 150 kW` while keeping `[10:00, 11:00)` strictly at `BUS-41` 90 kW), copyable 32-char Sentry trace IDs, JSON export, and Neon-persisted run history.
+- **`/pitch`** — 9-slide BlockFrame pitch deck (`Inter` + `Space Grotesk` + `JetBrains Mono`) walking through the problem, reveal, 7-step flow, Sentry surfaces, and real proof waterfall.
+
+---
 
 ## Demo
-<!-- PENDING: embed final narrated walkthrough video URL (audio ready at 6:22 in docs/DEMO.md) -->
-- **Live production app:** https://voltlock-sentry.vercel.app (zero login required for judges)
+
+{% youtube 4KSw8_GAnKU %}
+
+- **Demo video (YouTube, `6:22`):** https://youtu.be/4KSw8_GAnKU *(narrated walkthrough covering `/`, `/pitch`, `/app`, live Neon data, and all 6 live Sentry views)*
+- **Live production app (Vercel — zero login required):** https://voltlock-sentry.vercel.app
   - Landing page: https://voltlock-sentry.vercel.app/
   - Live console: https://voltlock-sentry.vercel.app/app
   - 9-slide BlockFrame pitch deck: https://voltlock-sentry.vercel.app/pitch
 
-*(Note: Sentry's free Developer plan includes 1 user, so annotated Sentry screenshots are embedded below and all runs are reproducible locally via `.env.example`.)*
+### How judges can test it
+No login is required on VoltLock:
+1. Open https://voltlock-sentry.vercel.app/app — you will see `postgres=connected`, `groq=set`, `sentry=set`, the valid 11-row full-day schedule (`145 / 150 kW`), and the 8 real persisted experiment runs in `Session runs`.
+2. Switch between **`Unsafe`**, **`Serial`**, and **`Locked`** in the top bar (the hint updates live).
+3. Click **`Load full day`** or **`Reset 90 kW seed`** to test instant SSE updates across two open tabs.
+4. Click **`Run 2-user burst`** (note: Groq's Free tier allows `10 RPM / 100 RPD`, so leave a minute between repeated bursts) to fire two real concurrent `50 kW` bookings against Neon Postgres and watch the SVG load envelope spike to `190 / 150 kW` in `Unsafe`/`Serial` or hold safely at `140 / 150 kW` in `Locked`.
+5. Click any Trace ID chip in `Session runs` to copy the full 32-char Sentry trace ID, or click **`Export JSON`** to download the run records.
+
+*(Note on Sentry UI access: Sentry's free Developer plan includes **1 user**, so judges cannot log into my Sentry org directly. Full high-resolution Sentry screenshots, verbatim span trees, and exact trace IDs are embedded below, and anyone can reproduce the traces locally in 2 minutes using `.env.example`.)*
+
+---
 
 ## Code
-Public repository: https://github.com/toufiqfarhan0/sentry-h (MIT License — `src/`, `scripts/`, `tests/`, `public/`, `docs/`).
+
+**Public GitHub repository (MIT License):** https://github.com/toufiqfarhan0/sentry-h
+
+Key files:
+- `src/instrument.ts` — `@sentry/node` `11.29.0` init loaded first via `node --import ./dist/instrument.js`
+- `src/config.ts` — Zod-validated env config & depot constants (`150 kW` cap, timeouts)
+- `src/domain/invariants.ts` — exact half-open interval `[start_min, end_min)` sweep-line checker (departures `-kw` sorted strictly before arrivals `+kw`)
+- `src/db/schema.sql` — `depots`, `bays`, `reservations`, and `experiment_runs` tables
+- `src/db/store.ts` — unlocked autocommit path (`baseline`/`v1-serial-control`), `pg_advisory_xact_lock(1::bigint)` transaction path (`v2-atomic-tx`), `FULL_DAY_SCHEDULE`, and run persistence
+- `src/agent.ts` — single `VoltLockDispatchAgent` loop with `check_depot_load` and `reserve_charger` (`safeParse` validation, `code: 1` domain rejections)
+- `src/server.ts` — Express 5 API, real-time SSE (`GET /api/events`), static routes (`/`, `/app`, `/pitch`), `204` on `/favicon.ico`, Vercel serverless compatibility
+- `scripts/smoke.ts`, `scripts/db-check.ts`, `scripts/experiment.ts`, `scripts/seed-history.ts` — reproducible verification scripts
+- `tests/voltlock.test.ts` & `tests/store-and-agent.test.ts` — **10/10 offline unit tests passing** (invariants, bay caps, advisory-lock rollback SQL contract, full-day schedule invariant, span status `ok` vs `internal_error`)
+
+### Local reproduction
+```bash
+git clone https://github.com/toufiqfarhan0/sentry-h.git
+cd sentry-h
+npm install
+cp .env.example .env
+# Fill SENTRY_DSN, GROQ_API_KEY, and DATABASE_URL (Neon pooled string)
+
+npm run typecheck && npm run build && npm test   # 0 errors, 10/10 passing
+npm run db:check                                  # 10-trial DB proof (0 LLM calls)
+npm run smoke                                     # 1 real Groq + Sentry smoke trace
+npm run experiment -- 2 62000                     # 2 bursts/mode paced for Groq Free tier
+npm start                                         # http://127.0.0.1:4040
+```
+
+---
 
 ## How I Traced My Agent with Sentry
-- SDK: `@sentry/node` `11.29.0` initialized before app imports (`node --import ./dist/instrument.js dist/server.js`).
-- `groqIntegration` is enabled by default in v11 and auto-records `gen_ai.chat` spans (prompts, completions, tokens, estimated cost) for `qwen/qwen3.8-27b`; `pg` auto-records nested `db` query spans inside each tool call.
-- Manual `gen_ai.invoke_agent` and `gen_ai.execute_tool` spans set `gen_ai.operation.name`, `gen_ai.request.model`, `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.name`, `gen_ai.tool.type`, `gen_ai.tool.call.id`, `gen_ai.tool.call.arguments`, and `gen_ai.tool.call.result` (following Sentry's official Node.js manual-instrumentation guide), plus `voltlock.*` rollup attributes (`llm_calls`, `tool_calls`, `rejected_count`, `latency_ms`) without duplicating `gen_ai.usage.*` token counts.
-- Every run runs inside `Sentry.withIsolationScope` with `Sentry.setConversationId(...)` so `Explore → Agents → Conversations` replays each chat cleanly without cross-request bleed.
-- **Important telemetry design:** Correct booking rejections in `v2-atomic-tx` keep span status `ok` (`code: 1`) and attach `voltlock.outcome`, `voltlock.rejection_reason`, and `voltlock.peak_kw`, so Sentry's `Tool Errors` panel reflects real crashes rather than penalizing working safety checks.
 
-### Why Sentry mattered here
-Flat logs and model replies lied by omission: both `baseline` and `v1-serial-control` returned `200 OK` and `"booked"` prose while Neon hit `190 / 150 kW`. Sentry was the one layer connecting Express (`http.server`), Groq (`gen_ai.chat`), tool calls (`gen_ai.execute_tool`), and Neon Postgres (`pg` `db` spans) in one waterfall — proving `parallel_tool_calls: false` failed under concurrent users, revealing the exact **`240.59ms` vs. `528.62ms`** `pg_advisory_xact_lock` contention, quantifying the **`+1.73s / +94 token`** safety cost, catching the **`$0.45/$3.20` vs. `$0.80/$4.00`** pricing estimate discrepancy, and flagging our initial unpaced Groq `429` as issue **`VOLTLOCK-AGENT-1`**.
+I used **`@sentry/node` `11.29.0`** initialized *before* any app module via `node --import ./dist/instrument.js dist/server.js` (and imported first in `api/index.js` on Vercel serverless, calling `await Sentry.flush(2000)` before returning so spans never get dropped on Lambda freeze).
+
+```ts
+// src/instrument.ts
+import "dotenv/config";
+import * as Sentry from "@sentry/node";
+
+const dsn = process.env.SENTRY_DSN?.trim() || undefined;
+if (dsn) {
+  Sentry.init({
+    dsn,
+    environment: process.env.SENTRY_ENVIRONMENT?.trim() || "baseline",
+    release: process.env.SENTRY_RELEASE?.trim() || "voltlock@1.0.0",
+    tracesSampleRate: 1.0,
+    dataCollection: {
+      genAI: { inputs: true, outputs: true },
+    },
+  });
+}
+```
+
+### What Sentry captured automatically vs. manually
+1. **Automatic (`@sentry/node` v11):**
+   - `groqIntegration` automatically wraps every `groq.chat.completions.create()` call in a `gen_ai.chat` span (model `qwen/qwen3.8-27b`, prompts, completions, `reasoning_effort: "none"`, token counts, and estimated cost) ending strictly before any tool span executes.
+   - `pg` instrumentation records every nested database query (`BEGIN`, `set_config`, `pg_advisory_xact_lock($1::bigint)`, `SELECT`, `INSERT`, `COMMIT`, `ROLLBACK`).
+   - Express 5 instrumentation wraps HTTP routes (`POST /api/burst`, `POST /api/dispatch`).
+2. **Manual agent & tool instrumentation (`src/agent.ts`):**
+   - `gen_ai.invoke_agent` sets `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.request.model`, `gen_ai.conversation.id`, **`gen_ai.input.messages`**, and **`gen_ai.output.messages`** (per Sentry's [Node.js manual-instrumentation docs](https://docs.sentry.io/platforms/javascript/guides/node/agent-tracing/manual-instrumentation/)), plus `voltlock.mode`, `voltlock.llm_calls`, `voltlock.tool_calls`, `voltlock.rejected_count`, and `voltlock.latency_ms`. (I intentionally kept `voltlock.*` rollup counts rather than duplicating `gen_ai.usage.*` on the parent span so Sentry never double-counts tokens!)
+   - `gen_ai.execute_tool` sets `gen_ai.operation.name`, `gen_ai.tool.name`, `gen_ai.tool.type: "function"`, `gen_ai.tool.call.id`, `gen_ai.tool.call.arguments`, and `gen_ai.tool.call.result`.
+   - Every run executes inside **`Sentry.withIsolationScope`** with **`Sentry.setConversationId(opts.conversationId)`**, ensuring concurrent users in `Promise.all` never bleed conversation IDs or tags into each other.
+3. **Critical telemetry design — domain rejections stay `ok` (`code: 1`):**
+   When `v2-atomic-tx` correctly refuses a booking that would exceed `150 kW`, **that refusal is working safety logic, not a crash**. Marking it `internal_error` would inflate Sentry's `Tool Errors` chart and make the fixed implementation look worse than the broken baseline! Instead:
+   - Expected rejections (`rejected_capacity_exceeded`, `rejected_bay_occupied`, `rejected_invalid_input`, `rejected_bay_cap_exceeded`, `rejected_bay_not_found`) set `toolSpan.setStatus({ code: 1, message: "ok" })` plus `voltlock.outcome`, `voltlock.rejection_reason`, and `voltlock.peak_kw`.
+   - Only genuine unexpected exceptions set `code: 2` (`internal_error`) and `error.type`.
+
+### Where every signal showed up in Sentry (`toufiqfarhanorg/voltlock-agent`)
+- **Dashboards → AI Agents (`dashboard/11229733`):** Overview, Models (`qwen/qwen3.8-27b`), Tools (`reserve_charger`, `check_depot_load`), latency, tokens, and estimated cost.
+- **Explore → Agents (`/explore/agents/`):** Aggregated runs, error rates, and the **`Conversations`** tab replaying full multi-turn chats.
+- **Explore → Traces (AI Spans waterfall):** Nested `http.server` → `gen_ai.invoke_agent` → `gen_ai.chat` → `gen_ai.execute_tool` → `pg` `db` spans with exact millisecond lock waits.
+- **Issues (`/issues/7920537318/`):** Real HTTP `429` error capture (`VOLTLOCK-AGENT-1`).
+
+---
 
 ## What the Traces Showed
 
 ### 1. How the agent performs (latency, tokens, cost)
-From `docs/experiment-results.json` (real Neon Postgres + Groq `qwen/qwen3.8-27b` + `@sentry/node` `11.29.0`, 2 concurrent-user bursts per mode to fit Groq Free-tier `10 RPM / 100 RPD` limits):
 
-| Mode | Trials | Overloads (`> 150 kW`) | Valid (`<= 150 kW`) | Rejections | Avg tokens | Avg latency |
-| --- | --- | --- | --- | --- | --- | --- |
-| `baseline` | 2 | **2 / 2** (`190 kW`) | 0 / 2 | 0 | 3,774 | 1,938 ms |
-| `v1-serial-control` | 2 | **2 / 2** (`190 kW`) | 0 / 2 | 0 | 3,774 | 1,880 ms |
-| `v2-atomic-tx` | 2 | **0 / 2** (`140 kW`) | **2 / 2** | 2 | 3,868 | 3,672 ms |
+#### Direct 10-trial Neon Postgres DB-layer proof (`npm run db:check`, zero LLM calls)
+Seed: `BUS-41` (`90 kW`, Bay 1, `[10:00, 11:00)`). Two concurrent `50 kW` calls (`EV-A` Bay 2 + `EV-B` Bay 3):
 
-Direct 10-trial DB-layer proof (`npm run db:check`): `baseline` overloaded **10/10** times (`190 kW`), `v2-atomic-tx` overloaded **0/10** times (`140 kW`, `10` clean rejections), and a valid single booking succeeded (`booked`, `140 kW`).
+```json
+{"mode":"baseline","trials":10,"overloads":10,"valid":0,"rejections":0,"peaks":[190,190,190,190,190,190,190,190,190,190]}
+{"mode":"v2-atomic-tx","trials":10,"overloads":0,"valid":10,"rejections":10,"peaks":[140,140,140,140,140,140,140,140,140,140]}
+{"validBookingTest":true,"outcome":"booked","peakAfter":140}
+```
 
-24h Sentry aggregates (`toufiqfarhanorg/voltlock-agent`, `Dashboards → AI Agents` / `Explore → Agents`): **`16` agent runs**, **`36` LLM calls**, **`34,931` total tokens**, **`$0.0257` estimated cost**, **`20` tool calls** (`reserve_charger`: `17` calls, `0%` failure rate, avg `1.10s`, P95 `2.24s`; `check_depot_load`: `3` calls, `0%` failure rate, avg `161.40ms`, P95 `242.64ms`).
+#### Full-stack LLM + Neon + Sentry concurrent bursts (`docs/experiment-results.json`)
+Two concurrent-user bursts per mode against Neon Postgres + Groq `qwen/qwen3.8-27b` (`reasoning_effort: "none"`) + `@sentry/node` `11.29.0` (paced `62s` apart outside `Promise.all` to respect Groq Free-tier `10 RPM / 100 RPD`):
+
+| Mode | Trials | Overloads (`> 150 kW`) | Valid (`<= 150 kW`) | Rejections | Avg Input + Output Tokens | Avg Latency | Exact Trace Pairs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **`baseline`** (`Unsafe`) | 2 | **2 / 2** (`190 kW`) | 0 / 2 | 0 | `3,426 + 348 = 3,774` | `1,938 ms` (`1,834` / `2,042`) | `30b6e6bf175c4a8fa3a7289e49049dd6` / `b33463a3a13f449c8420c36f3f79d43d`<br>`cfbb36eaeca340e2bcc95da3680386d7` / `a440428708474457a975efeff7fc8bb2` |
+| **`v1-serial-control`** (`Serial`) | 2 | **2 / 2** (`190 kW`) | 0 / 2 | 0 | `3,426 + 348 = 3,774` | `1,880 ms` (`1,928` / `1,832`) | `d762051a3e3c45af8c626e2413cf63e8` / `7d6e1d6fe00d48db9a39d7898da7f609`<br>`e2392f9d00e448dbbeb3e6c1b8a4593c` / `48a0e531e8b84dba821efd8b4b41901c` |
+| **`v2-atomic-tx`** (`Locked`) | 2 | **0 / 2** (`140 kW`) | **2 / 2** | **2** (`1`/burst) | `3,388 + 480 = 3,868` | `3,672 ms` (`3,760` / `3,583`) | `86e43b1272de4ac0a3e55af35b213c1c` / `e401d29b4969481a887c7ab6dc34a29e`<br>`1df378f64a1343678677b9824f6afb16` / `37b94fe6c38c4f05b138cf2a239954ae` |
+
+#### Cost of safety (measured directly from the traces)
+- **Latency delta (`v2-atomic-tx` vs. `baseline`):** **`+1,734 ms` (`+1.73s`)** average — driven by the `pg_advisory_xact_lock` wait, extra Postgres round trips inside the transaction over TLS (~`240 ms` per query to Neon `us-east-2`), and the model's honest refusal turn.
+- **Token delta (`v2-atomic-tx` vs. `baseline`):** **`+94` tokens (`+2.5%`)** average — the refused agent writes a slightly longer, helpful explanation instead of a terse confirmation.
+
+#### Live Sentry UI aggregates (`toufiqfarhanorg/voltlock-agent`)
+- **Initial experiment snapshot (captured in screenshots below, 24H):** **`16` agent runs**, **`36` LLM calls** (`qwen/qwen3.8-27b`), **`34,931` total tokens**, **`$0.0257` estimated cost**, **`20` tool calls** (`reserve_charger`: `17` calls, **`0%` errors**, avg `1.10s`, P95 `2.24s`; `check_depot_load`: `3` calls, **`0%` errors**, avg `161.40ms`, P95 `242.64ms`).
+- **After running additional live UI bursts (including `burst_a32df651`):** live Sentry UI climbed to **`48` LLM calls / `48,047` tokens** (24H AI Agents Overview) and **`20` runs / `28` tool calls / `$0.036`** (14D Explore → Agents).
+
+#### Live distributed burst (`burst_a32df651` — trace `38d29c1841634c9abe54127850214287`)
+Triggered directly from the `/app` UI in `v2-atomic-tx` mode:
+- Root: `http.server POST /api/burst`, duration **`8.25s`**, **`64` spans**, **`0` issues**.
+- Both concurrent `gen_ai.invoke_agent VoltLockDispatchAgent` spans overlapped simultaneously inside the same parent trace (`3.53s` and `4.27s`).
+- Conversations: `conv_userA_a9378c` (**`3,217` tokens**) + `conv_userB_4ddde7` (**`3,337` tokens**) = **`6,554` tokens** exact total.
+- Postgres result: `BUS-41` (`90 kW`, Bay 1) + `EV-A` (`50 kW`, Bay 2) = **`140 / 150 kW`** (`EV-B` rejected cleanly).
+
+---
 
 ### 2. What went wrong
-With `BUS-41` pre-seeded at `90 kW` (`[10:00, 11:00)`), two simultaneous `50 kW` requests (`EV-A` Bay 2 + `EV-B` Bay 3) both read `90 kW` over real async Neon socket I/O, both passed `90 + 50 <= 150`, and both inserted — pushing the depot to **`190 kW > 150 kW`**. Crucially, **`v1-serial-control` (`parallel_tool_calls: false`) still overloaded 2/2 times** because turning off parallel tool calls only serializes one model turn, not two concurrent users.
 
-### 3. How you fixed it
-`v2-atomic-tx` checks out a single `pg.PoolClient`, runs `BEGIN` → parameterized `set_config` timeouts → `pg_advisory_xact_lock(1::bigint)` → load check → `INSERT`/`COMMIT` or `ROLLBACK`. In the live Sentry waterfall, the winner **`e401d29b4969481a887c7ab6dc34a29e` (`EV-B`, Bay 3)** acquired the advisory lock in **`240.59 ms`** and ran `COMMIT` (`241.37 ms`), while the loser **`86e43b1272de4ac0a3e55af35b213c1c` (`EV-A`, Bay 2)** waited **`528.62 ms`**, read the updated `140 kW` load, and executed `ROLLBACK` (`245.36 ms`, `status: ok`). That safety cost **`+1.73s` avg latency** and **`+94` avg tokens (`+2.5%`)**.
+With `BUS-41` pre-seeded at `90 kW` on Bay 1 (`[10:00, 11:00)`), two users fired `50 kW` requests at the exact same instant (`EV-A` Bay 2 + `EV-B` Bay 3):
+1. Both agents called `reserve_charger` and ran separate autocommit `SELECT` queries over real async Neon socket I/O.
+2. Both read `90 kW`, both computed `90 + 50 = 140 <= 150`, and both inserted.
+3. Neon quietly stored **`190 kW > 150 kW`**, violating the depot breaker limit — while **both HTTP requests returned `200 OK`, both tool spans finished green, and both LLM replies confidently told drivers `"booked"`**.
+4. **Why the tempting quick fix failed (`v1-serial-control`):** Turning `parallel_tool_calls: false` only stops *one* model turn from emitting two tool calls in parallel. In Sentry's span tree, each concurrent user emitted a single clean serial `reserve_charger` call — and **still overloaded the depot `2/2` times at `190 kW`**.
 
-*(Note: Both traces show `environment: baseline` in the header because the runner initialized Sentry once per process; the per-request tag `voltlock.mode` accurately records `v2-atomic-tx`.)*
+---
+
+### 3. How I fixed it
+
+`v2-atomic-tx` pushes concurrency control down into PostgreSQL — **never relying on the LLM prompt or tool-calling flags to enforce safety**:
+1. Check out a single `pg.PoolClient`.
+2. Run `BEGIN` + parameterized transaction-local timeouts (`set_config('lock_timeout', $1, true)` and `set_config('statement_timeout', $1, true)`).
+3. Acquire **`SELECT pg_advisory_xact_lock($1::bigint)`** (transaction-scoped, **not** session-scoped `pg_advisory_lock`, because [Neon's PgBouncer transaction pooling](https://neon.com/docs/connect/connection-pooling) reassigns backends between transactions and would leak session locks!).
+4. Re-read existing overlapping reservations, verify both bay exclusivity and the `150 kW` depot envelope using the exact half-open sweep-line in `src/domain/invariants.ts`, then `INSERT` + `COMMIT` or `ROLLBACK`.
+
+**You can literally watch the lock serialize both agents inside Sentry's live waterfalls:**
+
+**Winner trace `e401d29b4969481a887c7ab6dc34a29e` (`EV-B`, Bay 3 — `3.28s`, `16` spans, `COMMIT`):**
+```text
+└─ gen_ai.invoke_agent — invoke_agent VoltLockDispatchAgent  (3.28s)
+   ├─ gen_ai.chat — chat qwen/qwen3.8-27b                    (454.61ms)
+   ├─ gen_ai.execute_tool — execute_tool reserve_charger     (1.93s)
+   │  ├─ db — BEGIN                                          (240.08ms)
+   │  ├─ db — SELECT pg_advisory_xact_lock($1::bigint)       (240.59ms)
+   │  ├─ db — SELECT ... FROM reservations                   (240.66ms)
+   │  ├─ db — INSERT INTO reservations ...                   (239.73ms)
+   │  └─ db — COMMIT                                         (241.37ms)
+   └─ gen_ai.chat — chat qwen/qwen3.8-27b                    (896.60ms)
+```
+
+**Loser trace `86e43b1272de4ac0a3e55af35b213c1c` (`EV-A`, Bay 2 — `3.52s`, `15` spans, `ROLLBACK`, `status: ok`):**
+```text
+└─ gen_ai.invoke_agent — invoke_agent VoltLockDispatchAgent  (3.52s)
+   ├─ gen_ai.chat — chat qwen/qwen3.8-27b                    (895.35ms)
+   ├─ gen_ai.execute_tool — execute_tool reserve_charger     (1.99s)
+   │  ├─ db — BEGIN                                          (241.05ms)
+   │  ├─ db — SELECT pg_advisory_xact_lock($1::bigint)       (528.62ms)  ← waited for EV-B!
+   │  ├─ db — SELECT ... FROM reservations                   (244.42ms)  ← saw updated 140 kW!
+   │  └─ db — ROLLBACK                                       (245.36ms)
+   └─ gen_ai.chat — chat qwen/qwen3.8-27b                    (626.33ms)
+```
+
+Span attributes verified directly on `86e43b12`: `status: ok`, `voltlock.mode: v2-atomic-tx`, `voltlock.peak_kw: 140`, `voltlock.outcome: rejected_capacity_exceeded`, `voltlock.rejection_reason: rejected_capacity_exceeded`.
+
+### Why Sentry mattered here
+
+| Sentry feature used | What it actually proved in VoltLock |
+| --- | --- |
+| **Unified waterfall** (`http.server` → `gen_ai.invoke_agent` → `gen_ai.chat` → `execute_tool` → `pg`) | Proved `v1-serial-control` emitted 1 tool call per turn yet still overloaded `2/2` times, and pinpointed the exact `240.59ms` vs. `528.62ms` advisory-lock wait. |
+| **Concurrent parent trace** (`38d29c18`, `64` spans) | Showed both overlapping `VoltLockDispatchAgent` runs (`3.53s` & `4.27s`) side by side in one `POST /api/burst` request. |
+| **Custom span status (`code: 1`) & `voltlock.*` tags** | Kept `Tool Errors` truthful (`0%` false failures across `17` `reserve_charger` calls). |
+| **`gen_ai.input.messages` / `output.messages`** | Records structured prompt/reply context on `gen_ai.invoke_agent` without duplicating `gen_ai.usage.*`. |
+| **AI Agents Dashboard & `Explore → Agents`** | Measured the exact `+1.73s / +94 token` safety trade-off and surfaced the `$0.45/$3.20` vs. `$0.80/$4.00` cost-lookup gap. |
+| **`Conversations` (`withIsolationScope` + `setConversationId`)** | Replayed multi-turn chat `conv_multiturn_46bf3d` cleanly with zero cross-request bleed. |
+| **`Issues` (`VOLTLOCK-AGENT-1`)** | Caught our real unpaced Groq Free-tier HTTP `429` error, driving configurable `paceMs` inter-burst pacing. |
+
+---
 
 ## Traces and Screenshots
 
-![Sentry AI Agents Overview dashboard](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-ai-agents-dashboard.png)
+### VoltLock Live App (`https://voltlock-sentry.vercel.app`)
 
-![Sentry Explore Agents](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-explore-agents.png)
+**Dark graphite landing page (`/`) — real `e401d29b` vs. `86e43b12` waterfall, results ledger, telemetry, and production references:**
+![VoltLock dark landing page](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/voltlock-landing.png)
 
-**Winner trace `e401d29b4969481a887c7ab6dc34a29e` (`EV-B`, Bay 3 — `240.59ms` lock → `COMMIT`, `3.28s`):**
-![Sentry winner trace e401d29b](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-trace-winner-e401d29b.png)
-
-**Loser trace `86e43b1272de4ac0a3e55af35b213c1c` (`EV-A`, Bay 2 — `528.62ms` lock wait → `ROLLBACK`, `status: ok`, `3.52s`):**
-![Sentry loser trace 86e43b12](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-trace-loser-86e43b12.png)
-
-**Conversations bonus (`conv_multiturn_46bf3d` — 2 turns, `7.2K` tokens, `0` errors):**
-![Sentry Conversations multi-turn](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-conversation-multiturn.png)
-
-**Neon Postgres `public.reservations` confirming `BUS-41` (`90 kW`) + `EV-CHAT-1` (`50 kW`) = `140 kW`:**
-![Neon Postgres reservations](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/neon-reservations.png)
-
-**VoltLock UI (`/`, `/app`, `/pitch`):**
-![VoltLock landing page](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/voltlock-landing.png)
+**Real-time SSE console (`/app`) — 11 full-day sessions (`145 / 150 kW`), `Unsafe` / `Serial` / `Locked` modes, 8 Neon-persisted runs, deduplicated trace copy chips:**
 ![VoltLock live console](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/voltlock-app.png)
 
+**9-slide BlockFrame pitch deck (`/pitch`):**
+![VoltLock pitch deck Slide 1](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/voltlock-pitch-slide1.png)
+![VoltLock pitch deck Slide 4 reveal](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/voltlock-pitch-slide4-reveal.png)
+![VoltLock pitch deck Slide 8 proof](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/voltlock-pitch-slide8-proof.png)
+
+### Sentry Agent Tracing Captures (`toufiqfarhanorg/voltlock-agent`)
+
+**Dashboards → AI Agents Overview (`dashboard/11229733`):**
+![Sentry AI Agents Overview dashboard](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-ai-agents-dashboard.png)
+
+**Explore → Agents (`16` runs · `36` LLM calls · `34,931` tokens · `$0.0257` est. cost · `0%` tool error rate):**
+![Sentry Explore Agents](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-explore-agents.png)
+
+**Winner trace `e401d29b4969481a887c7ab6dc34a29e` (`EV-B`, Bay 3 — `240.59ms` advisory lock → `COMMIT`, `3.28s`, `16` spans):**
+![Sentry winner trace e401d29b COMMIT](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-trace-winner-e401d29b.png)
+
+**Loser trace `86e43b1272de4ac0a3e55af35b213c1c` (`EV-A`, Bay 2 — `528.62ms` lock wait → `ROLLBACK`, `status: ok`, `3.52s`, `15` spans):**
+![Sentry loser trace 86e43b12 ROLLBACK](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-trace-loser-86e43b12.png)
+
+**Live concurrent burst trace `38d29c1841634c9abe54127850214287` (`POST /api/burst` — `8.25s`, `64` spans, two overlapping `VoltLockDispatchAgent` spans):**
+![Sentry concurrent burst trace 38d29c18](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-burst-38d29c18.png)
+
+**Multi-turn Conversations bonus (`conv_multiturn_46bf3d` — 2 turns, `7.2K` tokens, `0` errors):**
+![Sentry Conversations multi-turn](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/sentry-conversation-multiturn.png)
+
+### Neon Postgres Verification (`rough-bird-22801666` / `production`)
+
+**`public.reservations` (verified `BUS-41` 90 kW + `EV-CHAT-1` 50 kW = `140 kW` right after `conv_multiturn_46bf3d`):**
+![Neon Postgres reservations](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/neon-reservations.png)
+
+**`public.experiment_runs` (8 real persisted run records surviving restarts):**
+![Neon Postgres experiment_runs](https://raw.githubusercontent.com/toufiqfarhan0/sentry-h/main/docs/screenshots/neon-experiment-runs.png)
+
+---
+
 ## Bonus
-- **Conversations:** `conv_smoke_8ee127d6` (`3` turns, `2` tools, `3,207` tokens, `$0.00232865`) and `conv_multiturn_46bf3d` (Turn 1 booked `EV-CHAT-1` row `72`, Turn 2 cleanly rejected `EV-CHAT-2` with exact load table and `finalPeakKw: 140`).
-- **Sentry cost-lookup surprise:** On `a156f94947216530` (`1,212` in / `101` out), Sentry estimated `$0.0005454` input / `$0.0003232` output (implied **`$0.45 / $3.20` per 1M**) versus Groq's published **`$0.80 / $4.00` per 1M**.
-- **Domain rejections vs. tool errors:** Keeping expected rejections at span status `ok` prevented `Tool Errors` from making the safe version look worse than the unsafe baseline (`0%` across `17` `reserve_charger` calls).
-- **Real rate-limit capture:** An initial unpaced run hit Groq's Free-tier `10 RPM` cap and surfaced cleanly in Sentry Issues as **`VOLTLOCK-AGENT-1`** (`issues/7920537318`, HTTP `429 rate_limit_exceeded` inside `conv_v1-serial-control_t1_5d16_b`). Adding `62s` inter-burst pacing outside `Promise.all` resolved it.
+
+1. **Multi-turn Conversations (`conv_multiturn_46bf3d` & `conv_smoke_8ee127d6`):**
+   - `conv_smoke_8ee127d6` (`2189c10bf02643948c085c92c7cdd8e0`): 3 LLM turns, 2 tool calls, `3,207` tokens (`2,885` in / `322` out), `$0.00232865` est. cost, `2.25s`.
+   - `conv_multiturn_46bf3d`: Turn 1 (`bf44ef51b7b6432795e6586428dd5c88`, `3,263` tok, `3.63s`) booked `EV-CHAT-1` (`50 kW`, Bay 2, row `id=72` → `140 / 150 kW`). Turn 2 (`dd363d74634c49c79c49a7b86e1335f6`, `3,953` tok, `3.43s`) cleanly rejected `EV-CHAT-2` (`50 kW`, Bay 3, `status: ok`), printing the exact depot load table (`BUS-41 90 kW + EV-CHAT-1 50 kW = 140 / 150 kW`, `10 kW` remaining headroom). Total: **`7,216` tokens, `0` errors**.
+2. **Sentry pricing-lookup discrepancy:**
+   On Step 1 Turn 3 span `a156f94947216530` (`1,212` input tokens, `101` output tokens), Sentry attached:
+   - `gen_ai.cost.input_tokens`: `0.0005454` → implied **`$0.45 / 1M` input**
+   - `gen_ai.cost.output_tokens`: `0.0003232` → implied **`$3.20 / 1M` output**
+   - `gen_ai.cost.total_tokens`: `0.0008686`
+
+   Groq's published rate for `qwen/qwen3.8-27b` is **`$0.80 / $4.00` per 1M tokens**. Takeaway: treat Sentry's cost widget as an **estimate** sourced from external pricing registries, not an exact provider invoice.
+3. **Domain rejections vs. Tool Errors (`0%` false failures):**
+   Keeping working safety rejections at span status `ok` (`code: 1`) with `voltlock.outcome` + `voltlock.rejection_reason` prevented Sentry's `Tool Errors` panel from making the safe version look broken relative to the unsafe baseline.
+4. **Real rate-limit capture (`VOLTLOCK-AGENT-1`):**
+   My initial unpaced burst run hit Groq's Free-tier `10 RPM` cap and surfaced cleanly in Sentry Issues as **`VOLTLOCK-AGENT-1`** (`issues/7920537318`, Fatal, HTTP `429 rate_limit_exceeded` inside `conv_v1-serial-control_t1_5d16_b`). That pushed me to add configurable inter-burst pacing (`EXPERIMENT_PACE_MS` / CLI arg `62000`) outside `Promise.all`.
+5. **Honest limitations & caveats:**
+   - **Controlled baseline:** `baseline` is deliberately unlocked so the race reproduces cleanly.
+   - **Groq Free-tier limits:** Observed `10 RPM / 100 RPD / 8,000 TPM` limited full-stack LLM bursts to `2` per mode in this run (paired with `10` direct Postgres trials per mode).
+   - **Process-level `environment` pill:** Traces display `environment: baseline` in Sentry's header because `Sentry.init` ran once per process; the per-request tag **`voltlock.mode`** accurately records `v1-serial-control` and `v2-atomic-tx`.
+   - **1-user Sentry Developer plan:** Judges view the embedded screenshots and verbatim span trees above rather than logging into my Sentry org.
+   - **Preview model:** `qwen/qwen3.8-27b` is a Preview model on Groq; re-check availability when reproducing later.
+
+### Production references
+- [Open Charge Alliance: OCPP 2.0.1 Smart Charging](https://openchargealliance.org/protocols/open-charge-point-protocol/)
+- [PostgreSQL Official Docs: Explicit & Advisory Locking](https://www.postgresql.org/docs/current/explicit-locking.html)
+- [Neon Docs: PgBouncer Connection Pooling](https://neon.com/docs/connect/connection-pooling)
+- [Sentry Docs: Agent Tracing Overview](https://docs.sentry.io/concepts/key-terms/agent-tracing/)
+- [Sentry Docs: Agent Tracing for Node.js](https://docs.sentry.io/platforms/javascript/guides/node/agent-tracing/)
+
+*Don't trust green logs — trace the race.*
