@@ -1,5 +1,9 @@
-import Groq from "groq-sdk";
-import type { ChatCompletionMessageParam, ChatCompletionTool } from "groq-sdk/resources/chat/completions.js";
+import { Groq } from "groq-sdk";
+import type {
+  ChatCompletion,
+  ChatCompletionMessageParam,
+  ChatCompletionTool,
+} from "groq-sdk/resources/chat/completions.js";
 import { z } from "zod";
 import type { VoltLockMode } from "./config.js";
 import type { DepotStore } from "./db/store.js";
@@ -152,7 +156,7 @@ export async function runDispatchAgent(opts: RunAgentOptions): Promise<AgentRunR
             stream: false,
             // Verified valid Groq enum for qwen/qwen3.8-27b ('none' | 'default' | 'low' | 'medium' | 'high').
             reasoning_effort: "none",
-          } as Parameters<typeof groq.chat.completions.create>[0])) as Groq.Chat.Completions.ChatCompletion;
+          } as Parameters<typeof groq.chat.completions.create>[0])) as ChatCompletion;
 
           llmCalls += 1;
           inputTokens += completion.usage?.prompt_tokens ?? 0;

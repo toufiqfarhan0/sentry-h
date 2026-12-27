@@ -36,15 +36,16 @@ vi.mock("../src/instrument.js", () => ({
 }));
 
 const mockCreate = vi.fn();
-vi.mock("groq-sdk", () => ({
-  default: class MockGroq {
+vi.mock("groq-sdk", () => {
+  class MockGroq {
     chat = {
       completions: {
         create: mockCreate,
       },
     };
-  },
-}));
+  }
+  return { default: MockGroq, Groq: MockGroq };
+});
 
 import { runDispatchAgent } from "../src/agent.js";
 import { DepotStore, FULL_DAY_SCHEDULE } from "../src/db/store.js";
